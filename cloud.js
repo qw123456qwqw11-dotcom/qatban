@@ -174,7 +174,7 @@ async function cloudBoot() {
   }
   try {
     const { data: { session: s } } = await sb.auth.getSession();
-    if (s) { await cloudAfterAuth(); return; }
+    if (s) { await cloudAfterAuth(); render(); return; }
     const { data, error } = await sb.rpc('has_owner');
     if (error) throw error;
     cloudState.hasOwner = !!data;
