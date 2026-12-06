@@ -302,17 +302,21 @@ function shell(n, inner) {
 }
 /* ---------- تحديث النظام: يحفظ كل شيء ثم يجلب آخر نسخة من البرنامج والبيانات ---------- */
 const APP_VERSION = +((document.querySelector('script[src*="app.js"]')?.src || '').match(/[?&]v=(\d+)/)?.[1] || 0);
+// كل خطوة لها حد أقصى للانتظار — التحديث لا يعلق أبداً
+const withTimeout = (p, ms) => Promise.race([Promise.resolve(p).catch(() => { }), new Promise(r => setTimeout(r, ms))]);
 async function updateApp(btn) {
   if (btn) { btn.disabled = true; btn.textContent = '⏳ جارٍ التحديث…'; }
   toast('⏳ جارٍ تحديث نظام مخزن قتبان…');
-  try { if (CLOUD) await cloudFlush(); else save(); } catch (e) { }
+  setTimeout(() => location.reload(), 12000); // أمان إضافي: إعادة تحميل مهما حدث
+  try { if (CLOUD) await withTimeout(cloudFlush(), 5000); else save(); } catch (e) { }
   let latest = 0;
   try {
-    const html = await (await fetch(location.pathname + '?nc=' + Date.now(), { cache: 'no-store' })).text();
-    latest = +(html.match(/app\.js\?v=(\d+)/)?.[1] || 0);
+    const res = await withTimeout(fetch(location.pathname + '?nc=' + Date.now(), { cache: 'no-store' }), 4000);
+    const html = res ? await withTimeout(res.text(), 2000) : '';
+    latest = +((html || '').match(/app\.js\?v=(\d+)/)?.[1] || 0);
   } catch (e) { }
-  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) { }
-  try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) { }
+  await withTimeout((async () => { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); })(), 2000);
+  await withTimeout((async () => { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); })(), 2000);
   try { sessionStorage.setItem('qatban_updated', JSON.stringify({ from: APP_VERSION, to: latest })); } catch (e) { }
   const q = new URLSearchParams(location.search); q.set('u', Date.now());
   location.replace(location.pathname + '?' + q + location.hash);

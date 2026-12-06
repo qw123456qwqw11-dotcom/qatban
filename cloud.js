@@ -136,6 +136,8 @@ async function cloudReload() {
   const rows = await cloudFetchAll();
   const d = cloudEmptyDb(), snap = new Map();
   for (const r of rows) {
+    // سجلات داخلية للخادم (مثل meta) لا تدخل في المقارنة حتى لا يحاول الحفظ حذفها
+    if (r.collection !== 'settings' && !CLOUD_COLS.includes(r.collection)) continue;
     snap.set(r.collection + '/' + r.id, stableStr(r.data));
     if (r.collection === 'settings' && r.id === 'main') d.settings = r.data;
     else if (d[r.collection]) d[r.collection].push(r.data);
@@ -149,8 +151,16 @@ async function cloudReload() {
 }
 
 /* ---------- الدخول والخروج ---------- */
+// حارس: إذا بقيت شاشة «جارٍ الاتصال» أكثر من 25 ثانية تظهر «إعادة المحاولة» بدل الدوران بلا نهاية
+function cloudBootWatchdog() {
+  clearTimeout(cloudState.bootTimer);
+  cloudState.bootTimer = setTimeout(() => {
+    if (cloudState.booting) { console.warn('boot timeout'); cloudState.booting = false; cloudState.offline = true; render(); }
+  }, 25000);
+}
 async function cloudBoot() {
   if (!sb) { cloudState.booting = false; cloudState.offline = true; render(); return; }
+  cloudBootWatchdog();
   render();
   // رابط «تغيير كلمة المرور» القادم من الإيميل: ?rt=...
   const rt = new URLSearchParams(location.search).get('rt');
@@ -173,7 +183,7 @@ async function cloudBoot() {
   render();
 }
 async function cloudAfterAuth() {
-  cloudState.booting = true; render();
+  cloudState.booting = true; cloudBootWatchdog(); render();
   try {
     const { data: { user } } = await sb.auth.getUser();
     if (!user) throw new Error('انتهت الجلسة — سجّل الدخول من جديد');
@@ -340,7 +350,7 @@ function bindCloudNewPassword() {
 function cloudRender(app, r) {
   if (!CLOUD) return false;
   if (cloudState.booting) { app.innerHTML = cloudLoadingView(); return true; }
-  if (cloudState.offline && !cloudState.ready) { app.innerHTML = cloudOfflineView(); $('#cloudRetry').onclick = () => { cloudState.offline = false; cloudState.booting = true; cloudBoot(); }; return true; }
+  if (cloudState.offline && !cloudState.ready) { app.innerHTML = cloudOfflineView(); $('#cloudRetry').onclick = () => location.reload(); return true; }
   if (cloudState.recovery) { app.innerHTML = cloudNewPasswordView(); bindCloudNewPassword(); return true; }
   if (r === 'reset') { app.innerHTML = cloudResetView(); bindCloudReset(); return true; }
   if (!cloudState.ready && !cloudState.hasOwner) { app.innerHTML = cloudSetupView(); bindCloudSetup(); return true; }
