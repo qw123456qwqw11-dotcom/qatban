@@ -39,6 +39,7 @@ function cloudCacheSettings() { try { const { logo, ...s } = db.settings; localS
 /* ---------- الحفظ: مقارنة البيانات بآخر نسخة من الخادم وإرسال المتغيّر فقط ---------- */
 function cloudSave() {
   if (!cloudState.ready || !sb) return;
+  cloudCacheSettings();
   const ops = [], seen = new Set(), snap = cloudState.snap;
   const consider = (col, id, obj) => {
     const k = col + '/' + id; seen.add(k);

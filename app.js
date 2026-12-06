@@ -125,7 +125,7 @@ function seed() {
     { id: uid(), userId: 'u1', action: 'تعديل صلاحيات', date: now - 3600e3 * 50, item: 'سامي ناصر', before: '', after: '', status: 'ناجحة' },
   ];
   return {
-    settings: { name: 'مطعم قتبان', tagline: 'أصل المذاق اليمني', logo: '', currency: 'EGP', units: ['كجم', 'جرام', 'لتر', 'مل', 'حبة', 'علبة', 'كرتونة'], categories: ['لحوم', 'حبوب', 'زيوت', 'بهارات', 'خضروات', 'مخبوزات', 'حلويات', 'ألبان'], alertLowStock: true, alertDaily: true, alertTime: '22:00', whatsapp: ['+201000000001', '+201000000002'] },
+    settings: { name: 'مطعم قتبان', tagline: 'أصل المذاق اليمني', logo: '', currency: 'EGP', units: ['كجم', 'جرام', 'لتر', 'مل', 'حبة', 'علبة', 'كرتونة'], categories: ['لحوم', 'حبوب', 'زيوت', 'بهارات', 'خضروات', 'مخبوزات', 'حلويات', 'ألبان'], alertLowStock: true, alertDaily: true, alertTime: '22:00', alertEmails: [] },
     users, suppliers, items, recipes, movements, audit,
   };
 }
@@ -264,6 +264,7 @@ const parseRoute = r => { const m = /^(stock|out|today)-(badr|restaurant)$/.exec
 
 function render() {
   const r = route();
+  applyTheme();
   const app = $('#app');
   if (cloudRender(app, r)) return;
   if (r === 'reset') { app.innerHTML = viewReset(); bindReset(); return; }
@@ -500,10 +501,31 @@ function recordMove(wh, it, type, qty, note = '', opts = {}) {
 }
 // عكس أثر حركة على المخزون (عند الحذف أو التعديل)
 function undoMove(m) { const it = itemById(m.itemId); if (it) it.qty = round(it.qty - (m.type === 'in' ? m.qty : -m.qty), 3); }
+const alertEmails = () => (db.settings.alertEmails || []).filter(Boolean);
+const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
+// تنبيه نزول صنف تحت الحد الأدنى — يُرسل إيميلاً لكل العناوين المسجلة في الإعدادات
 function lowStockAlert(it) {
-  if (!db.settings.alertLowStock || !db.settings.whatsapp.length) return;
-  audit('تنبيه واتساب', it.name, '', it.qty);
-  toast(`تنبيه: «${it.name}» أقل من الحد الأدنى — سيُرسل إلى ${db.settings.whatsapp.length} أرقام واتساب (يتطلب ربط WhatsApp API)`, 'bad');
+  if (!db.settings.alertLowStock) return;
+  const n = alertEmails().length;
+  audit('تنبيه مخزون منخفض', `${it.name} — ${WAREHOUSES[it.warehouse || 'restaurant']}`, it.min, it.qty);
+  if (!n) { toast(`⚠️ «${it.name}» أقل من الحد الأدنى (${fmtN(it.min)}) — لا يوجد إيميل مسجل لاستقبال التنبيهات`, 'bad'); return; }
+  toast(`⚠️ «${it.name}» أقل من الحد الأدنى — جارٍ إرسال تنبيه إلى ${n} إيميل`, 'bad');
+  if (CLOUD) setTimeout(() => sendAlertEmail({ itemId: it.id }), 0); // بعد حفظ الحركة في قاعدة البيانات
+}
+async function sendAlertEmail(body) {
+  if (!CLOUD || !sb) { toast('إرسال الإيميل يعمل فقط في النسخة المتصلة بقاعدة البيانات', 'bad'); return false; }
+  await cloudFlush();
+  try {
+    const { data, error } = await sb.functions.invoke('low-stock-alert', { body });
+    if (error) {
+      let msg = error.message || '';
+      try { const j = await error.context?.json?.(); if (j?.error) msg = j.error; } catch (e) { }
+      if (/not found|404|Failed to send a request/i.test(msg)) msg = 'خدمة الإيميل غير مفعّلة بعد في Supabase';
+      throw new Error(msg);
+    }
+    if (data?.sent) toast(`📧 تم إرسال الإيميل إلى ${data.sent} عنوان`, 'ok');
+    return true;
+  } catch (e) { toast('📧 تعذّر إرسال الإيميل: ' + (e.message || e), 'bad'); return false; }
 }
 function findOrCreateItem(wh, name, unit) {
   let it = db.items.find(i => (i.warehouse || 'restaurant') === wh && i.name === name);
@@ -949,7 +971,12 @@ const WH_VIEWS = { stock: whStock, out: whOut, today: whToday };
    5) بطاقات الأصناف وحاسبة التكلفة
    ========================================================= */
 const recipeCalc = r => {
-  const rows = r.ingredients.map(g => { const it = itemById(g.itemId); return { g, it, cost: it ? g.qty * it.cost : 0 }; }).filter(x => x.it);
+  // المادة إما مرتبطة بمنتج في المخزن (itemId) أو مكتوبة يدوياً (name + unit + cost)
+  const rows = r.ingredients.map(g => {
+    const it = g.itemId ? itemById(g.itemId) : null;
+    const name = it ? it.name : (g.name || ''), unit = it ? it.unit : (g.unit || ''), unitCost = it ? it.cost : num(g.cost);
+    return { g, it, name, unit, cost: num(g.qty) * unitCost };
+  }).filter(x => x.name);
   const cost = rows.reduce((s, x) => s + x.cost, 0);
   const margin = r.price - cost; const pct = r.price > 0 ? margin / r.price * 100 : 0;
   return { rows, cost, margin, pct };
@@ -973,7 +1000,7 @@ const recipes = {
         <span class="badge ${pctTone(c.pct)} num">${fmtN(c.pct, 1)}%</span>
         ${can('edit') ? `<button class="icon-btn" data-edit="${r.id}" title="تعديل">${icon('edit')}</button><button class="icon-btn danger" data-del="${r.id}" title="حذف">${icon('trash')}</button>` : ''}</div>
       <table><thead><tr><th>المادة (الصنف)</th><th>استهلاك الحصة</th><th>التكلفة</th></tr></thead><tbody>
-        ${c.rows.map(x => `<tr><td>${esc(x.it.name)}</td><td><span class="num">${fmtN(x.g.qty, 3)}</span> ${esc(x.it.unit)}</td><td>${money(x.cost)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">لا توجد مكونات</td></tr>'}
+        ${c.rows.map(x => `<tr><td>${esc(x.name)}${x.it ? '' : ' <span class="badge b-mute" title="مادة مكتوبة يدوياً — ليست من المخزن">يدوي</span>'}</td><td><span class="num">${fmtN(x.g.qty, 3)}</span> ${esc(x.unit)}</td><td>${money(x.cost)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">لا توجد مكونات</td></tr>'}
       </tbody></table>
       <div class="sum"><div><div class="l">تكلفة الوصفة</div><div class="v">${money(c.cost)}</div></div>
         <div><div class="l">هامش الربح</div><div class="v ${c.margin >= 0 ? 'delta-up' : 'delta-down'}">${money(c.margin)}</div></div>
@@ -989,16 +1016,32 @@ const recipes = {
   },
 };
 function recipeModal(r) {
-  const e = r ? JSON.parse(JSON.stringify(r)) : { dish: '', price: 0, ingredients: [{ itemId: '', qty: '' }] };
-  const row = g => `<div class="ing-row"><select class="input" name="ing_item"><option value="">اختر المادة</option>${itemsOf('restaurant').map(i => opt(i.id, `${i.name} (${i.unit})`, g.itemId)).join('')}</select>
-    <input class="input" name="ing_qty" type="number" step="any" min="0" placeholder="الكمية" value="${esc(g.qty)}"><span class="small muted ing-cost num">—</span>
-    <button type="button" class="icon-btn danger" data-rm>${icon('x')}</button></div>`;
+  const e = r ? JSON.parse(JSON.stringify(r)) : { dish: '', price: 0, ingredients: [{ name: '', qty: '' }] };
+  const stock = itemsOf('restaurant');
+  const findStock = name => { const n = String(name || '').trim(); return n ? stock.find(i => i.name === n) : null; };
+  // المادة: اكتب أي اسم — إذا طابق منتجاً في مخزن المطعم تُملأ الوحدة والتكلفة تلقائياً
+  const row = g => {
+    const it = g.itemId ? itemById(g.itemId) : null;
+    const name = it ? it.name : (g.name || ''), unit = it ? it.unit : (g.unit || ''), cost = it ? it.cost : (g.cost ?? '');
+    return `<div class="ing-row">
+      <input class="input ing-name" name="ing_name" list="ingList" placeholder="اكتب المادة أو اخترها" value="${esc(name)}" autocomplete="off">
+      <input class="input ing-qty" type="number" step="any" min="0" placeholder="الكمية" value="${esc(g.qty)}">
+      <input class="input ing-unit" list="unitList" placeholder="الوحدة" value="${esc(unit)}" ${it ? 'readonly' : ''}>
+      <input class="input ing-price" type="number" step="any" min="0" placeholder="سعر الوحدة" value="${esc(cost)}" ${it ? 'readonly' : ''} title="تكلفة الوحدة الواحدة">
+      <span class="small muted ing-cost num">—</span>
+      <button type="button" class="icon-btn danger" data-rm>${icon('x')}</button></div>`;
+  };
   openModal({
     title: r ? `تعديل بطاقة: ${esc(r.dish)}` : 'بطاقة صنف جديدة',
     body: `<div class="form-grid">
       <div class="field"><label>اسم الطبق</label><input class="input" name="dish" value="${esc(e.dish)}" required></div>
       <div class="field"><label>سعر البيع في المنيو (${CURRENCIES[db.settings.currency].sym})</label><input class="input" name="price" id="rPrice" type="number" step="any" min="0" value="${e.price}" required></div>
-      <div class="field full"><label>المكونات — استهلاك الحصة لكل وجبة</label><div id="ings">${e.ingredients.map(row).join('')}</div>
+      <div class="field full"><label>المكونات — استهلاك الحصة لكل وجبة</label>
+        <div class="small muted" style="margin-bottom:6px">اكتب اسم أي مادة. إذا كانت موجودة في مخزن المطعم تُحسب تكلفتها تلقائياً، وإلا أدخل الوحدة وسعر الوحدة بنفسك.</div>
+        <div class="ing-head small muted"><span>المادة</span><span>الكمية</span><span>الوحدة</span><span>سعر الوحدة</span><span>التكلفة</span><span></span></div>
+        <div id="ings">${e.ingredients.map(row).join('')}</div>
+        <datalist id="ingList">${stock.map(i => `<option value="${esc(i.name)}">${esc(i.unit)}</option>`).join('')}</datalist>
+        <datalist id="unitList">${db.settings.units.map(u => `<option value="${esc(u)}">`).join('')}</datalist>
         <button type="button" class="btn btn-ghost btn-sm" id="addIng">${icon('plus')} إضافة مادة</button></div>
       <div class="full calc-box"><div><div class="l">تكلفة الوصفة</div><div class="v" id="cCost">0</div></div><div><div class="l">سعر البيع</div><div class="v" id="cPrice">0</div></div>
         <div><div class="l">هامش الربح</div><div class="v" id="cMargin">0</div></div><div><div class="l">نسبة الربح</div><div class="v" id="cPct">0%</div></div></div>
@@ -1006,19 +1049,30 @@ function recipeModal(r) {
     onMount(m) {
       const calc = () => {
         let cost = 0;
-        $$('.ing-row', m).forEach(rw => { const it = itemById($('select', rw).value); const c = it ? num($('input', rw).value) * it.cost : 0; cost += c; $('.ing-cost', rw).textContent = it ? moneyTxt(c) : '—'; });
+        $$('.ing-row', m).forEach(rw => {
+          const it = findStock($('.ing-name', rw).value);
+          const u = $('.ing-unit', rw), pr = $('.ing-price', rw);
+          if (it) { u.value = it.unit; pr.value = it.cost; u.readOnly = pr.readOnly = true; rw.classList.add('linked'); }
+          else if (rw.classList.contains('linked')) { u.readOnly = pr.readOnly = false; rw.classList.remove('linked'); }
+          const named = $('.ing-name', rw).value.trim();
+          const c = named ? num($('.ing-qty', rw).value) * num(pr.value) : 0; cost += c;
+          $('.ing-cost', rw).textContent = named ? moneyTxt(c) : '—';
+        });
         const p = num($('#rPrice').value); const mg = p - cost;
         $('#cCost').textContent = moneyTxt(cost); $('#cPrice').textContent = moneyTxt(p);
         $('#cMargin').textContent = moneyTxt(mg); $('#cPct').textContent = (p > 0 ? fmtN(mg / p * 100, 1) : 0) + '%';
       };
       const wire = () => { $$('[data-rm]', m).forEach(b => b.onclick = () => { b.parentElement.remove(); calc(); }); };
       m.addEventListener('input', calc); m.addEventListener('change', calc);
-      $('#addIng').onclick = () => { $('#ings').insertAdjacentHTML('beforeend', row({ itemId: '', qty: '' })); wire(); };
+      $('#addIng').onclick = () => { $('#ings').insertAdjacentHTML('beforeend', row({ name: '', qty: '' })); wire(); $$('.ing-name', m).pop().focus(); };
       wire(); calc();
     },
     onSubmit(f, form) {
-      const ings = $$('.ing-row', form).map(rw => ({ itemId: $('select', rw).value, qty: num($('input', rw).value) })).filter(g => g.itemId && g.qty > 0);
-      if (!ings.length) { toast('أضف مادة واحدة على الأقل', 'bad'); return false; }
+      const ings = $$('.ing-row', form).map(rw => {
+        const name = $('.ing-name', rw).value.trim(), qty = num($('.ing-qty', rw).value), it = findStock(name);
+        return it ? { itemId: it.id, qty } : { name, unit: $('.ing-unit', rw).value.trim(), cost: num($('.ing-price', rw).value), qty };
+      }).filter(g => (g.itemId || g.name) && g.qty > 0);
+      if (!ings.length) { toast('أضف مادة واحدة على الأقل مع الكمية', 'bad'); return false; }
       const data = { dish: f.dish.trim(), price: num(f.price), ingredients: ings };
       if (r) { Object.assign(r, data); audit('تعديل وصفة', r.dish); } else { db.recipes.push({ id: uid(), ...data }); audit('إضافة وصفة', data.dish); }
       toast('تم حفظ البطاقة', 'ok');
@@ -1215,10 +1269,77 @@ const auditView = {
 /* =========================================================
    10) إعدادات النظام
    ========================================================= */
+/* ---------- لوحة التحكم: ألوان وخطوط النظام ---------- */
+const THEME_DEFAULT = { gold: '#C9A227', char: '#1B1A17', bg: '#F7F4EC', text: '#24211B', font: 'Cairo', size: 14 };
+const THEME_FONTS = ['Cairo', 'Tajawal', 'Almarai', 'IBM Plex Sans Arabic', 'Noto Kufi Arabic', 'Readex Pro', 'Changa', 'El Messiri'];
+const THEME_PRESETS = [
+  ['الذهبي الأصلي', THEME_DEFAULT],
+  ['زيتوني', { gold: '#7A8B3C', char: '#1E241A', bg: '#F4F5EC', text: '#22261C' }],
+  ['عنّابي', { gold: '#A3343F', char: '#221416', bg: '#F8F1EF', text: '#2A1C1E' }],
+  ['أزرق ليلي', { gold: '#2F6FB0', char: '#121A26', bg: '#F1F4F8', text: '#1A2230' }],
+  ['نحاسي', { gold: '#B8692E', char: '#1F1812', bg: '#F8F2EA', text: '#2A2119' }],
+];
+const THEME_SIZES = [[13, 'صغير'], [14, 'متوسط'], [15, 'كبير'], [16, 'كبير جداً']];
+const hexMix = (a, b, t) => {
+  const p = h => { h = String(h).replace('#', ''); if (h.length === 3) h = h.replace(/./g, '$&$&'); return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) || 0); };
+  const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('');
+};
+const curTheme = () => ({ ...THEME_DEFAULT, ...(db?.settings?.theme || {}) });
+const loadedFonts = new Set(['Cairo']);
+function applyTheme(t = curTheme()) {
+  const st = document.documentElement.style;
+  const set = (k, v) => st.setProperty(k, v);
+  set('--gold', t.gold); set('--gold-d', hexMix(t.gold, '#000000', .22)); set('--gold-l', hexMix(t.gold, '#ffffff', .7)); set('--gold-xl', hexMix(t.gold, '#ffffff', .9));
+  set('--char', t.char); set('--char-2', hexMix(t.char, '#ffffff', .08)); set('--char-3', hexMix(t.char, '#ffffff', .15));
+  set('--bg', t.bg); set('--text', t.text); set('--muted', hexMix(t.text, t.bg, .45)); set('--line', hexMix(t.bg, t.text, .1));
+  if (t.font && !loadedFonts.has(t.font) && THEME_FONTS.includes(t.font)) {
+    loadedFonts.add(t.font);
+    const l = document.createElement('link'); l.rel = 'stylesheet';
+    l.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(t.font).replace(/%20/g, '+')}:wght@400;600;700;800&display=swap`;
+    document.head.appendChild(l);
+  }
+  document.body.style.fontFamily = `'${t.font}','Cairo','Tajawal',system-ui,sans-serif`;
+  document.body.style.fontSize = (+t.size || 14) + 'px';
+}
+function themePanel() {
+  const t = curTheme();
+  const color = (k, label, hint) => `<label class="th-color"><input type="color" data-th="${k}" value="${esc(t[k])}"><span><b>${label}</b><small class="muted">${hint}</small></span></label>`;
+  return `<div class="card mt" id="themeCard"><div class="card-h"><h3>🎛️ لوحة التحكم — الألوان والخطوط</h3></div><div class="card-b">
+    <div class="small muted" style="margin-bottom:10px">غيّر شكل النظام كما تحب. التغيير يظهر فوراً للمعاينة، ولا يُحفظ إلا بعد الضغط على «حفظ الشكل»، ويُطبَّق بعدها على كل الأجهزة.</div>
+    <label class="th-label">ألوان جاهزة</label>
+    <div class="th-presets">${THEME_PRESETS.map(([n, p], i) => `<button type="button" class="th-preset" data-preset="${i}" title="${esc(n)}"><i style="background:${p.gold}"></i><i style="background:${p.char}"></i><i style="background:${p.bg}"></i><span>${esc(n)}</span></button>`).join('')}</div>
+    <label class="th-label">الألوان</label>
+    <div class="th-colors">
+      ${color('gold', 'اللون الأساسي', 'الأزرار والعناوين')}
+      ${color('char', 'اللون الداكن', 'الشريط العلوي')}
+      ${color('bg', 'لون الخلفية', 'خلفية الصفحات')}
+      ${color('text', 'لون النص', 'الكتابة')}
+    </div>
+    <div class="form-grid" style="margin-top:12px">
+      <div class="field"><label>نوع الخط</label><select class="input" data-th="font">${THEME_FONTS.map(f => `<option value="${esc(f)}" ${f === t.font ? 'selected' : ''} style="font-family:'${esc(f)}'">${esc(f)}</option>`).join('')}</select></div>
+      <div class="field"><label>حجم الخط</label><select class="input" data-th="size">${THEME_SIZES.map(([v, l]) => opt(v, l, t.size)).join('')}</select></div>
+    </div>
+    <div class="th-preview" id="thPreview"><b>معاينة: مطعم قتبان — أصل المذاق اليمني</b><span>أرز بسمتي — ١٢٥ كجم</span><button type="button" class="btn btn-gold btn-sm">زر تجريبي</button></div>
+    <div class="actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button type="button" class="btn btn-gold" id="thSave">💾 حفظ الشكل</button>
+      <button type="button" class="btn btn-ghost" id="thReset">↺ الشكل الأصلي</button>
+    </div>
+  </div></div>`;
+}
+function bindThemePanel() {
+  const card = $('#themeCard'); if (!card) return;
+  const read = () => { const t = curTheme(); $$('[data-th]', card).forEach(el => { t[el.dataset.th] = el.dataset.th === 'size' ? +el.value : el.value; }); return t; };
+  const fill = t => $$('[data-th]', card).forEach(el => { el.value = t[el.dataset.th]; });
+  card.addEventListener('input', () => applyTheme(read()));
+  card.addEventListener('change', () => applyTheme(read()));
+  $$('[data-preset]', card).forEach(b => b.onclick = () => { const t = { ...read(), ...THEME_PRESETS[b.dataset.preset][1] }; fill(t); applyTheme(t); });
+  $('#thSave').onclick = () => { db.settings.theme = read(); audit('تعديل الإعدادات', 'ألوان وخطوط النظام'); save(); toast('✅ تم حفظ شكل النظام', 'ok'); render(); };
+  $('#thReset').onclick = () => { fill(THEME_DEFAULT); applyTheme(THEME_DEFAULT); toast('اضغط «حفظ الشكل» لاعتماد الشكل الأصلي'); };
+}
 const settings = {
   html() {
     const s = db.settings;
-    const chipList = (arr, kind) => `<div class="chips">${arr.map((v, i) => `<span class="chip ${kind === 'wa' ? 'num' : ''}">${esc(v)}<button type="button" data-rm-${kind}="${i}" title="حذف">${icon('x')}</button></span>`).join('') || '<span class="muted small">لا يوجد</span>'}</div>`;
+    const chipList = (arr, kind) => `<div class="chips">${arr.map((v, i) => `<span class="chip ${kind === 'em' ? 'num' : ''}" ${kind === 'em' ? 'dir="ltr"' : ''}>${esc(v)}<button type="button" data-rm-${kind}="${i}" title="حذف">${icon('x')}</button></span>`).join('') || '<span class="muted small">لا يوجد</span>'}</div>`;
     return `<div class="grid two">
       <div>
         <div class="card"><div class="card-h"><h3>${icon('gear')} بيانات المطعم</h3></div><div class="card-b">
@@ -1244,20 +1365,23 @@ const settings = {
           <div class="set-row"><div class="t"><b>التقرير اليومي</b><span>ملخص الوارد والصرف نهاية اليوم</span></div>
             <input class="input num" type="time" id="aTime" value="${esc(s.alertTime)}" style="width:110px" ${s.alertDaily ? '' : 'disabled'}><label class="switch"><input type="checkbox" id="aDaily" ${s.alertDaily ? 'checked' : ''}><span></span></label></div>
         </div></div>
-        <div class="card mt"><div class="card-h"><h3>${icon('phone')} أرقام استقبال تنبيهات الواتساب</h3></div><div class="card-b">
-          ${chipList(s.whatsapp, 'wa')}
-          <div class="inline-add"><input class="input num" id="newWa" placeholder="+201xxxxxxxxx" inputmode="tel"><button class="btn btn-dark" id="addWa">${icon('plus')} إضافة رقم</button></div>
-          <div class="notice mt small">${icon('alert')} الإرسال الفعلي يحتاج ربط WhatsApp Business API — حالياً تُسجَّل التنبيهات في سجل النشاطات وتظهر داخل النظام.</div>
+        <div class="card mt"><div class="card-h"><h3>📧 إيميلات استقبال التنبيهات</h3></div><div class="card-b">
+          ${chipList(alertEmails(), 'em')}
+          <div class="inline-add"><input class="input num" id="newEm" type="email" dir="ltr" placeholder="name@gmail.com" inputmode="email" autocomplete="off"><button class="btn btn-dark" id="addEm">${icon('plus')} إضافة إيميل</button></div>
+          <div class="notice mt small">${icon('alert')} عند نزول أي منتج تحت <b>الحد الأدنى</b> الخاص به يُرسل إيميل تنبيه إلى كل العناوين أعلاه. الحد الأدنى لكل منتج تغيّره من زر التعديل ✏️ بجانب المنتج في المخزن (مثلاً: العدس 5 كيلو).</div>
+          <button class="btn btn-ghost btn-sm mt" id="testEm" type="button">📨 إرسال إيميل تجريبي</button>
         </div></div>
         <div class="card mt"><div class="card-h"><h3 style="color:var(--bad)">${icon('trash')} بيانات النظام</h3></div><div class="card-b">
           <div class="set-row"><div class="t"><b>نسخة احتياطية Excel</b><span>المنتجات والحركات والمستخدمون في ملف Excel بعدة أوراق</span></div><button class="btn btn-gold btn-sm" id="backupXlsx">${icon('download')} Excel</button></div>
           <div class="set-row"><div class="t"><b>نسخة احتياطية JSON</b><span>نسخة كاملة يمكن استرجاعها</span></div><button class="btn btn-ghost btn-sm" id="backup">${icon('download')} تنزيل</button></div>
           ${isOwner() && !CLOUD ? `<div class="set-row"><div class="t"><b>إعادة ضبط البيانات التجريبية</b><span>يحذف كل البيانات الحالية</span></div><button class="btn btn-danger btn-sm" id="resetDb">إعادة ضبط</button></div>` : ''}
         </div></div>
+        ${themePanel()}
       </div>
     </div>`;
   },
   bind() {
+    bindThemePanel();
     const s = db.settings;
     $('#genForm').onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); Object.assign(s, { name: f.name.trim(), tagline: f.tagline.trim(), currency: f.currency }); audit('تعديل الإعدادات', 'بيانات المطعم'); toast('تم حفظ الإعدادات', 'ok'); render(); };
     $('#pickLogo').onclick = () => $('#logoFile').click();
@@ -1266,11 +1390,23 @@ const settings = {
     const addTo = (inputId, arr, label, validate) => () => { const v = $(inputId).value.trim(); if (!v) return; if (validate && !validate(v)) return; if (arr.includes(v)) return toast('موجود مسبقاً', 'bad'); arr.push(v); audit('تعديل الإعدادات', `${label}: ${v}`); render(); };
     $('#addUnit').onclick = addTo('#newUnit', s.units, 'إضافة وحدة');
     $('#addCat').onclick = addTo('#newCat', s.categories, 'إضافة فئة');
-    $('#addWa').onclick = () => { const v = cleanPhone($('#newWa').value); if (!phoneOk(v)) return toast('رقم واتساب غير صالح — استخدم الصيغة الدولية مثل +201xxxxxxxxx', 'bad'); if (!v.startsWith('+')) return toast('ابدأ الرقم برمز الدولة مثل +20', 'bad'); $('#newWa').value = v; addTo('#newWa', s.whatsapp, 'إضافة رقم واتساب')(); };
-    [['#newUnit', '#addUnit'], ['#newCat', '#addCat'], ['#newWa', '#addWa']].forEach(([i, b]) => $(i).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $(b).click(); } });
+    $('#addEm').onclick = () => {
+      const v = $('#newEm').value.trim().toLowerCase(); if (!v) return;
+      if (!emailOk(v)) return toast('الإيميل غير صحيح — مثال: name@gmail.com', 'bad');
+      s.alertEmails = alertEmails();
+      if (s.alertEmails.includes(v)) return toast('هذا الإيميل مضاف مسبقاً', 'bad');
+      s.alertEmails.push(v); audit('تعديل الإعدادات', `إضافة إيميل تنبيهات: ${v}`); toast('✅ تمت إضافة الإيميل', 'ok'); render();
+    };
+    $('#testEm').onclick = async e => {
+      if (!alertEmails().length) return toast('أضف إيميلاً واحداً على الأقل أولاً', 'bad');
+      const b = e.currentTarget; b.disabled = true; b.textContent = '⏳ جارٍ الإرسال…';
+      await sendAlertEmail({ test: true });
+      if (b.isConnected) { b.disabled = false; b.textContent = '📨 إرسال إيميل تجريبي'; }
+    };
+    [['#newUnit', '#addUnit'], ['#newCat', '#addCat'], ['#newEm', '#addEm']].forEach(([i, b]) => $(i).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $(b).click(); } });
     $$('[data-rm-unit]').forEach(b => b.onclick = () => { const u = s.units[b.dataset.rmUnit]; if (db.items.some(i => i.unit === u)) return toast(`الوحدة «${u}» مستخدمة في أصناف`, 'bad'); s.units.splice(b.dataset.rmUnit, 1); audit('تعديل الإعدادات', `حذف وحدة: ${u}`); render(); });
     $$('[data-rm-cat]').forEach(b => b.onclick = () => { const c = s.categories[b.dataset.rmCat]; if (db.items.some(i => i.category === c)) return toast(`الفئة «${c}» مستخدمة في أصناف`, 'bad'); s.categories.splice(b.dataset.rmCat, 1); audit('تعديل الإعدادات', `حذف فئة: ${c}`); render(); });
-    $$('[data-rm-wa]').forEach(b => b.onclick = () => { const w = s.whatsapp[b.dataset.rmWa]; s.whatsapp.splice(b.dataset.rmWa, 1); audit('تعديل الإعدادات', `حذف رقم واتساب: ${w}`); render(); });
+    $$('[data-rm-em]').forEach(b => b.onclick = () => { s.alertEmails = alertEmails(); const w = s.alertEmails[b.dataset.rmEm]; s.alertEmails.splice(b.dataset.rmEm, 1); audit('تعديل الإعدادات', `حذف إيميل تنبيهات: ${w}`); render(); });
     $('#aLow').onchange = e => { s.alertLowStock = e.target.checked; audit('تعديل الإعدادات', 'تنبيه المخزون المنخفض', '', e.target.checked ? 'مفعّل' : 'موقوف'); };
     $('#aDaily').onchange = e => { s.alertDaily = e.target.checked; $('#aTime').disabled = !e.target.checked; save(); };
     $('#aTime').onchange = e => { s.alertTime = e.target.value; save(); };
