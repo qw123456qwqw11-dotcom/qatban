@@ -334,3 +334,9 @@ dialog.modal::backdrop{background:rgba(20,18,12,.55)}
 .th-preview b{color:var(--gold)}
 .th-preview span{opacity:.85;font-size:.95em}
 @media(max-width:520px){.th-colors{grid-template-columns:minmax(0,1fr)}}
+/* زر «لوحة التحكم» أسفل صفحة الإعدادات */
+.panel-gate{display:flex;justify-content:center;margin:28px 0 6px}
+.panel-link{background:none;border:0;padding:4px 8px;font:inherit;font-size:12px;font-weight:600;color:var(--char);opacity:.75;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.panel-link:hover{opacity:1}
+.panel-gate + #themeCard{margin-top:10px}
+.link-btn{background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}

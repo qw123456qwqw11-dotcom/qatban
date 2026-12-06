@@ -291,6 +291,7 @@ function shell(n, inner) {
         ${CLOUD ? '<span class="ah-pill" id="syncPill">☁️ محفوظ</span>' : ''}
         <span class="ah-name">${esc(u.name)}</span>
         <span class="ah-pill">${esc(roleLabel(u))}</span>
+        <button class="ah-logout" id="appUpdate" title="تحديث نظام مخزن قتبان لآخر نسخة">🔄 تحديث</button>
         <button class="ah-logout" id="logout">${icon('logout')} خروج</button>
       </div>
     </header>
@@ -299,7 +300,32 @@ function shell(n, inner) {
     <div id="printArea" class="print-area"></div>
   </div>`;
 }
+/* ---------- تحديث النظام: يحفظ كل شيء ثم يجلب آخر نسخة من البرنامج والبيانات ---------- */
+const APP_VERSION = +((document.querySelector('script[src*="app.js"]')?.src || '').match(/[?&]v=(\d+)/)?.[1] || 0);
+async function updateApp(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ جارٍ التحديث…'; }
+  toast('⏳ جارٍ تحديث نظام مخزن قتبان…');
+  try { if (CLOUD) await cloudFlush(); else save(); } catch (e) { }
+  let latest = 0;
+  try {
+    const html = await (await fetch(location.pathname + '?nc=' + Date.now(), { cache: 'no-store' })).text();
+    latest = +(html.match(/app\.js\?v=(\d+)/)?.[1] || 0);
+  } catch (e) { }
+  try { if (window.caches) for (const k of await caches.keys()) await caches.delete(k); } catch (e) { }
+  try { if (navigator.serviceWorker) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister(); } catch (e) { }
+  try { sessionStorage.setItem('qatban_updated', JSON.stringify({ from: APP_VERSION, to: latest })); } catch (e) { }
+  const q = new URLSearchParams(location.search); q.set('u', Date.now());
+  location.replace(location.pathname + '?' + q + location.hash);
+}
+// بعد التحديث: إزالة ?u= من الرابط وإظهار رسالة
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.has('u')) { q.delete('u'); history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash); }
+  let info; try { info = JSON.parse(sessionStorage.getItem('qatban_updated') || 'null'); sessionStorage.removeItem('qatban_updated'); } catch (e) { }
+  if (info) setTimeout(() => toast(info.to && info.to > info.from ? `✅ تم تحديث النظام إلى النسخة ${info.to}` : '✅ تم التحديث — النظام على آخر نسخة', 'ok'), 1200);
+})();
 function bindShell() {
+  $('#appUpdate').onclick = e => updateApp(e.currentTarget);
   $('#logout').onclick = () => { if (CLOUD) return cloudLogout(); audit('تسجيل خروج', me().name); session = null; try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { } location.hash = '#/login'; render(); };
   if (CLOUD) cloudSyncPill();
   const a = $('#tabs .tab.active'); if (a) a.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -1336,6 +1362,77 @@ function bindThemePanel() {
   $('#thSave').onclick = () => { db.settings.theme = read(); audit('تعديل الإعدادات', 'ألوان وخطوط النظام'); save(); toast('✅ تم حفظ شكل النظام', 'ok'); render(); };
   $('#thReset').onclick = () => { fill(THEME_DEFAULT); applyTheme(THEME_DEFAULT); toast('اضغط «حفظ الشكل» لاعتماد الشكل الأصلي'); };
 }
+/* ---------- قفل لوحة التحكم: اسم مستخدم وكلمة مرور خاصة بها ---------- */
+let panelOpen = false;
+window.addEventListener('hashchange', () => { if (!/settings/.test(location.hash)) panelOpen = false; });
+async function sha256(s) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+const panelHash = (lock, user, pw) => sha256(`${lock.salt}|${String(user).trim().toLowerCase()}|${pw}`);
+function closePanelModal() { const m = $('#modal'); if (m.open) m.close(); }
+function openPanelGate() {
+  const lock = db.settings.panelLock;
+  if (!lock || !lock.hash) {
+    openModal({
+      title: '🎛️ إنشاء دخول لوحة التحكم', submit: 'إنشاء والدخول',
+      body: `<div class="notice small" style="margin-bottom:12px"><span>اختر اسم مستخدم وكلمة مرور خاصة بلوحة التحكم. بعدها لن تُفتح إلا بهما.</span></div>
+        <div class="field"><label>اسم المستخدم</label><input class="input num" name="user" dir="ltr" required minlength="3" autocomplete="off"></div>
+        <div class="field"><label>كلمة المرور (6 أحرف على الأقل)</label>${pwField('pw', '••••••', 'pnPw').replace('autocomplete="current-password"', 'autocomplete="new-password" minlength="6"')}</div>
+        <div class="field"><label>تأكيد كلمة المرور</label>${pwField('pw2', '••••••').replace('autocomplete="current-password"', 'autocomplete="new-password"')}</div>`,
+      onMount: () => bindPwToggles(),
+      onSubmit: d => {
+        if (d.user.trim().length < 3) { toast('اسم المستخدم 3 أحرف على الأقل', 'bad'); return false; }
+        if (d.pw.length < 6) { toast('كلمة المرور 6 أحرف على الأقل', 'bad'); return false; }
+        if (d.pw !== d.pw2) { toast('كلمتا المرور غير متطابقتين', 'bad'); return false; }
+        (async () => {
+          const l = { salt: uid() + uid(), user: d.user.trim().toLowerCase() };
+          l.hash = await panelHash(l, l.user, d.pw);
+          db.settings.panelLock = l; audit('تعديل الإعدادات', 'إنشاء دخول لوحة التحكم');
+          panelOpen = true; closePanelModal(); render(); toast('✅ تم إنشاء دخول لوحة التحكم', 'ok');
+          setTimeout(() => $('#themeCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+        })();
+        return false;
+      },
+    });
+    return;
+  }
+  openModal({
+    title: '🔒 لوحة التحكم', submit: 'دخول',
+    body: `<div class="field"><label>اسم المستخدم</label><input class="input num" name="user" dir="ltr" required autocomplete="off"></div>
+      <div class="field"><label>كلمة المرور</label>${pwField('pw', '••••••')}</div>
+      ${isOwner() ? '<button type="button" class="link-btn small muted" id="pnForgot" style="margin-top:6px">نسيت؟ إعادة تعيين (للمالك)</button>' : ''}`,
+    onMount: () => { bindPwToggles(); $('#pnForgot') && ($('#pnForgot').onclick = () => { closePanelModal(); resetPanelLock(); }); },
+    onSubmit: d => {
+      (async () => {
+        const ok = (await panelHash(lock, d.user, d.pw)) === lock.hash && d.user.trim().toLowerCase() === lock.user;
+        if (!ok) { toast('اسم المستخدم أو كلمة المرور غير صحيحة', 'bad'); return; }
+        panelOpen = true; closePanelModal(); render();
+        setTimeout(() => $('#themeCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+      })();
+      return false;
+    },
+  });
+}
+// المالك نسي دخول لوحة التحكم: يؤكد بكلمة مرور حسابه ثم يُمسح القفل ويُنشئ دخولاً جديداً
+function resetPanelLock() {
+  openModal({
+    title: 'إعادة تعيين دخول لوحة التحكم', submit: 'تأكيد', danger: true,
+    body: `<p style="margin:0 0 10px">للتأكيد اكتب <b>كلمة مرور حسابك</b> (التي تدخل بها النظام).</p>${pwField('pw', '••••••••')}`,
+    onMount: () => bindPwToggles(),
+    onSubmit: d => {
+      (async () => {
+        let ok;
+        if (CLOUD) ok = !(await sb.auth.signInWithPassword({ email: qMail(me().username), password: d.pw })).error;
+        else ok = me().password === d.pw;
+        if (!ok) { toast('كلمة مرور الحساب غير صحيحة', 'bad'); return; }
+        delete db.settings.panelLock; audit('تعديل الإعدادات', 'إعادة تعيين دخول لوحة التحكم'); save();
+        closePanelModal(); toast('تم — أنشئ اسم مستخدم وكلمة مرور جديدة', 'ok'); openPanelGate();
+      })();
+      return false;
+    },
+  });
+}
 const settings = {
   html() {
     const s = db.settings;
@@ -1376,16 +1473,20 @@ const settings = {
           <div class="notice mt small">${icon('shield')} <span>إذا نسيت كلمة المرور، اضغط «نسيت كلمة المرور؟» في صفحة الدخول فيصلك رابط التغيير على هذا الإيميل. لا يستطيع أحد غيرك تعديله.</span></div>
         </div></div>` : ''}
         <div class="card mt"><div class="card-h"><h3 style="color:var(--bad)">${icon('trash')} بيانات النظام</h3></div><div class="card-b">
+          <div class="set-row"><div class="t"><b>🔄 تحديث نظام مخزن قتبان</b><span>يحفظ كل شيء ثم يجلب آخر نسخة من البرنامج والبيانات${APP_VERSION ? ` — النسخة الحالية ${APP_VERSION}` : ''}</span></div><button class="btn btn-gold btn-sm" id="updateApp2" type="button">تحديث النظام</button></div>
           <div class="set-row"><div class="t"><b>نسخة احتياطية Excel</b><span>المنتجات والحركات والمستخدمون في ملف Excel بعدة أوراق</span></div><button class="btn btn-gold btn-sm" id="backupXlsx">${icon('download')} Excel</button></div>
           <div class="set-row"><div class="t"><b>نسخة احتياطية JSON</b><span>نسخة كاملة يمكن استرجاعها</span></div><button class="btn btn-ghost btn-sm" id="backup">${icon('download')} تنزيل</button></div>
           ${isOwner() && !CLOUD ? `<div class="set-row"><div class="t"><b>إعادة ضبط البيانات التجريبية</b><span>يحذف كل البيانات الحالية</span></div><button class="btn btn-danger btn-sm" id="resetDb">إعادة ضبط</button></div>` : ''}
         </div></div>
-        ${themePanel()}
       </div>
-    </div>`;
+    </div>
+    <div class="panel-gate"><button type="button" class="panel-link" id="openPanel">لوحة التحكم</button></div>
+    ${panelOpen ? themePanel() : ''}`;
   },
   bind() {
     bindThemePanel();
+    $('#updateApp2').onclick = e => updateApp(e.currentTarget);
+    $('#openPanel').onclick = () => { if (panelOpen) { panelOpen = false; render(); } else openPanelGate(); };
     const s = db.settings;
     $('#genForm').onsubmit = e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target)); Object.assign(s, { name: f.name.trim(), tagline: f.tagline.trim(), currency: f.currency }); audit('تعديل الإعدادات', 'بيانات المطعم'); toast('تم حفظ الإعدادات', 'ok'); render(); };
     $('#pickLogo').onclick = () => $('#logoFile').click();
