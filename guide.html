@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>شرح نظام مخزن مطعم قتبان — فيديو تعليمي</title>
+<link rel="icon" href="favicon.png">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{--gold:#C9A227;--gold-l:#E9D9A0;--char:#1B1A17;--char2:#26241F;--bg:#F7F4EC;--txt:#F3EAD0}
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#12110F;color:var(--txt);font-family:'Cairo',system-ui,sans-serif}
+  .app{display:grid;grid-template-columns:1fr 270px;grid-template-rows:auto 1fr auto;height:100vh;gap:0}
+  header{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:10px 18px;background:var(--char);border-bottom:2px solid var(--gold)}
+  header img{width:38px;height:38px;border-radius:50%}
+  header h1{margin:0;font-size:18px;color:var(--gold)} header span{font-size:13px;opacity:.75}
+  .stage{position:relative;overflow:hidden;background:#0c0b0a}
+  .frame-wrap{position:absolute;top:50%;left:50%;width:1280px;height:800px;transform-origin:center center;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+  iframe{width:1280px;height:800px;border:0;background:var(--bg);display:block;pointer-events:none}
+  .hl{position:absolute;border:4px solid var(--gold);border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.38),0 0 24px var(--gold);transition:all .45s ease;pointer-events:none;opacity:0}
+  .hl.on{opacity:1;animation:pulse 1.6s ease-in-out infinite}
+  @keyframes pulse{50%{box-shadow:0 0 0 9999px rgba(0,0,0,.38),0 0 42px var(--gold)}}
+  .chapter-tag{position:absolute;top:14px;right:14px;background:rgba(27,26,23,.9);border:1px solid var(--gold);color:var(--gold);padding:6px 14px;border-radius:20px;font-weight:700;font-size:15px;z-index:5}
+  aside{background:var(--char);border-right:1px solid #333;overflow:auto;padding:10px}
+  aside h3{margin:6px 6px 10px;font-size:14px;color:var(--gold)}
+  .ch{display:flex;gap:8px;align-items:center;width:100%;text-align:right;background:none;border:0;color:var(--txt);padding:8px 10px;border-radius:9px;cursor:pointer;font:inherit;font-size:14px}
+  .ch:hover{background:#2c2a25} .ch.on{background:var(--gold);color:var(--char);font-weight:700}
+  .ch i{font-style:normal;opacity:.6;font-size:12px;min-width:18px}
+  footer{grid-column:1/-1;background:var(--char);border-top:1px solid #333;padding:10px 18px 14px}
+  .sub{min-height:58px;font-size:20px;line-height:1.6;text-align:center;font-weight:600;color:#fff;margin-bottom:8px}
+  .bar{height:6px;background:#3a372f;border-radius:4px;overflow:hidden;margin-bottom:10px;cursor:pointer} .bar div{height:100%;width:0;background:var(--gold);transition:width .4s}
+  .ctrls{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+  .btn{background:#2c2a25;color:var(--txt);border:1px solid #4a463c;border-radius:10px;padding:8px 16px;font:inherit;font-weight:700;cursor:pointer}
+  .btn:hover{background:#3a372f} .btn.gold{background:var(--gold);color:var(--char);border-color:var(--gold)}
+  select.btn{padding:7px 10px}
+  .muted{opacity:.7;font-size:13px}
+  .start{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:rgba(12,11,10,.88);z-index:10;text-align:center;padding:20px}
+  .start img{width:110px;height:110px;border-radius:50%;border:3px solid var(--gold)}
+  .start h2{margin:0;color:var(--gold);font-size:30px} .start p{margin:0;max-width:560px;line-height:1.8}
+  .start .btn{font-size:20px;padding:12px 34px}
+  .warn{background:#3b2f12;border:1px solid var(--gold);border-radius:10px;padding:8px 12px;font-size:13px;max-width:560px;line-height:1.7}
+  @media (max-width:900px){.app{grid-template-columns:1fr}aside{display:none}.sub{font-size:16px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header><img src="icon-192.png" alt=""><div><h1>شرح نظام مخزن مطعم قتبان</h1><span>فيديو تعليمي تفاعلي — بيانات تجريبية فقط، لا يؤثر على بياناتك الحقيقية</span></div></header>
+  <div class="stage" id="stage">
+    <div class="frame-wrap" id="fw"><iframe id="ifr" src="index.html?local=1&guide=1#/login" title="النظام"></iframe><div class="hl" id="hl"></div></div>
+    <div class="chapter-tag" id="tag">مقدمة</div>
+    <div class="start" id="start">
+      <img src="icon-512.png" alt="">
+      <h2>شرح نظام مخزن قتبان</h2>
+      <p>شرح كامل بالصوت لكل أقسام النظام: لوحة التحكم، المخازن، ملخص اليوم، السجل السابق، جرد بداية الشهر، المستخدمين، الصلاحيات، بطاقات الأصناف، الموردين، الإعدادات، وشاشة العامل.</p>
+      <div class="warn" id="voiceWarn" hidden></div>
+      <button class="btn gold" id="go">▶ ابدأ الشرح</button>
+      <span class="muted">المدة تقريباً 8 دقائق — تقدر توقف أو تنتقل لأي قسم من القائمة</span>
+    </div>
+  </div>
+  <aside><h3>📑 أقسام الشرح</h3><div id="chs"></div></aside>
+  <footer>
+    <div class="sub" id="sub">اضغط «ابدأ الشرح»</div>
+    <div class="bar" id="bar"><div id="prog"></div></div>
+    <div class="ctrls">
+      <button class="btn" id="prev">⏮ السابق</button>
+      <button class="btn gold" id="play">⏸ إيقاف</button>
+      <button class="btn" id="next">التالي ⏭</button>
+      <select class="btn" id="rate" title="سرعة الصوت"><option value="0.85">سرعة: بطيء</option><option value="1" selected>سرعة: عادي</option><option value="1.15">سرعة: سريع</option></select>
+      <button class="btn" id="mute">🔊 الصوت</button>
+    </div>
+  </footer>
+</div>
+<script>
+/* ======================= محتوى الشرح ======================= */
+const AS = r => ({ go: r });              // انتقال لصفحة
+const S = (sel, text, extra = {}) => ({ sel, text, ...extra });
+const CHAPTERS = [
+  { t: 'مقدمة وتسجيل الدخول', go: '#/login', who: null, steps: [
+    S('.auth-card', 'أهلاً بك في شرح نظام مخزن مطعم قتبان. في هذا الفيديو نمشي معاً على كل أقسام النظام، خطوة بخطوة.'),
+    S('.auth-card form, .auth-card', 'أول شيء صفحة الدخول. كل موظف له اسم مستخدم وكلمة مرور خاصة به، وكل واحد يشوف فقط ما تسمح به صلاحياته.'),
+    S('a[href="#/reset"]', 'ولو نسي المالك كلمة المرور، يضغط هنا على «نسيت كلمة المرور»، فيصله رابط تغيير على إيميله.'),
+  ]},
+  { t: 'الشريط العلوي والأقسام', go: '#/dashboard', who: 'owner', steps: [
+    S('.app-header', 'بعد الدخول، يظهر في الأعلى اسم المطعم، واسمك، ودورك في النظام.'),
+    S('#appUpdate', 'هذا زر «تحديث». تضغطه لما نعمل تعديل جديد على النظام، فيجيب لك آخر نسخة فوراً، ويحفظ بياناتك قبلها.'),
+    S('#logout', 'وزر «خروج» لتسجيل الخروج من حسابك.'),
+    S('#tabs', 'وهذا شريط الأقسام. منه تنتقل بين المخازن والملخصات والسجل والجرد والإعدادات.'),
+  ]},
+  { t: 'لوحة التحكم', go: '#/dashboard', who: 'owner', steps: [
+    S('.kpis', 'هذه «لوحة التحكم»، وهي الصفحة الرئيسية. فيها أرقام سريعة: عدد الأصناف، وقيمة المخزون كله، ومشتريات اليوم، وصرف اليوم.'),
+    S('.alert-list', 'هنا تنبيهات المخزون المنخفض: أي صنف نزل تحت الحد الأدنى يظهر هنا باللون الأحمر أو البرتقالي، ويصلك إيميل تنبيه فوراً.'),
+    S('.chart', 'وهذا رسم بياني لحركة المخزون في آخر سبعة أيام: الوارد والمصروف لكل يوم.'),
+    S('.content .card.mt .tbl, .content .tbl', 'وتحت، «آخر العمليات»: كل إضافة أو صرف، مين عملها، ومتى.'),
+  ]},
+  { t: 'مخزن بدر', go: '#/stock-badr', who: 'owner', steps: [
+    S('.content .panel > h2', 'هذا «مخزن بدر». النظام فيه مخزنان منفصلان: مخزن بدر، ومخزن المطعم. وكل مخزن له أصنافه وكمياته.'),
+    S('.content .tbl', 'الجدول يعرض كل منتج: الكمية الحالية، والوحدة، والحد الأدنى، وحالته: متوفر، أو منخفض، أو نفد.'),
+    S('#sq', 'ومن خانة البحث تكتب اسم أي منتج فيظهر لك مباشرة.'),
+    S('#addGoods', 'زر «إضافة بضاعة»: لما توصلك بضاعة، تكتب اسم المنتج والكمية. لو المنتج موجود تنضاف الكمية عليه، ولو جديد ينضاف صنف جديد تلقائياً.'),
+    S('#modal', 'هكذا تظهر نافذة الإضافة: اسم المنتج، والكمية، والوحدة، وسعر التكلفة، والمورد، وملاحظة.', { act: w => w.document.getElementById('addGoods')?.click(), after: w => w.document.getElementById('modal')?.close() }),
+    S('#outGoods', 'وزر «صرف بضاعة»: تختار المنتج والكمية المصروفة، فتنقص من المخزن مباشرة.'),
+    S('.content .tbl .acts, .content .tbl', 'وبجانب كل منتج أزرار للمدير: تعديل بيانات المنتج والحد الأدنى، أو حذفه.'),
+    S('#printStock', 'وزر «طباعة» يطبع لك جدول المخزن كاملاً.'),
+  ]},
+  { t: 'مخزن المطعم', go: '#/stock-restaurant', who: 'owner', steps: [
+    S('.content .panel', 'و«مخزن المطعم» يعمل بنفس الطريقة تماماً، لكن بأصنافه وكمياته الخاصة به. أي صرف من مخزن لا يؤثر على المخزن الثاني.'),
+  ]},
+  { t: 'ملخص بدر اليوم', go: '#/today-badr', who: 'owner', steps: [
+    S('.today-date-bar', 'هذا «ملخص بدر اليوم». يعرض لك كل ما حصل في مخزن بدر في يوم اليوم.'),
+    S('.summary-cards', 'في الأعلى ثلاثة أرقام: عدد المنتجات في المخزن، وعدد عمليات الإضافة اليوم، وعدد عمليات الصرف اليوم.'),
+    S('.content .tbl', 'ثم جدول الكميات الحالية، وتحته البضاعة المضافة اليوم، والصرف اليوم، مع اسم الموظف ووقت كل عملية.'),
+    S('#printToday', 'ومن زر «طباعة الملخص» تطبع تقرير اليوم كاملاً، وتسلمه أو تحتفظ به.'),
+  ]},
+  { t: 'ملخص المطعم اليوم', go: '#/today-restaurant', who: 'owner', steps: [
+    S('.content .panel', 'و«ملخص المطعم اليوم» نفس الفكرة، لكن لمخزن المطعم.'),
+  ]},
+  { t: 'السجل السابق', go: '#/history', who: 'owner', steps: [
+    S('.content .panel > h2', '«السجل السابق» تشوف منه حركة أي يوم فات.'),
+    S('#histWh', 'تختار المخزن: بدر أو المطعم.'),
+    S('#histDate', 'وتختار التاريخ الذي تريده.'),
+    S('#histShow', 'ثم تضغط «عرض».', { act: w => w.document.getElementById('histShow')?.click() }),
+    S('#histBody', 'فيظهر لك كل ما أُضيف وكل ما صُرف في ذلك اليوم.'),
+    S('#addPast', 'وللمدير فقط: زر «إضافة حركة لتاريخ سابق»، لو نسيت تسجّل حركة في يومها.'),
+    S('#printHist', 'وتقدر تطبع سجل أي يوم.'),
+  ]},
+  { t: 'جرد بداية الشهر', go: '#/stocktake', who: 'owner', steps: [
+    S('.content .panel > h2', '«جرد بداية الشهر»: في أول كل شهر يحفظ النظام كميات كل المنتجات كما هي.'),
+    S('.content .notice', 'والمهم: الجرد ثابت. كمياته لا تنقص عند الصرف. الصرف والوارد خلال الشهر يظهران في أعمدة منفصلة بجانبه.'),
+    S('#stkMonth', 'تختار الشهر من هنا لتشوف جرد أي شهر سابق.'),
+    S('.content .tbl', 'الجدول يعرض لكل منتج: كمية بداية الشهر، والوارد، والمصروف خلال الشهر، والكمية الحالية.'),
+    S('#stkEdit', 'وزر «تعديل الجرد» للمدير: لو عديت البضاعة بيدك ولقيت فرق، تصحح الكميات هنا.'),
+    S('#stkXlsx', 'وزر «تحميل Excel» يعطيك الجرد في ملف إكسل.'),
+  ]},
+  { t: 'المستخدمون', go: '#/users', who: 'owner', steps: [
+    S('.content .tbl', 'صفحة «المستخدمون» فيها كل موظفي النظام: المالك، والمدير، وأمين المخزن، ورئيس الطهاة.'),
+    S('#addUser', 'من «إضافة مستخدم» تضيف موظف جديد: اسمه، واسم المستخدم، وكلمة المرور، ودوره، وأي مخزن يشتغل فيه.'),
+    S('.content .tbl', 'وبجانب كل موظف أزرار لتعديل بياناته، أو تغيير كلمة مروره، أو إيقاف حسابه.'),
+  ]},
+  { t: 'الصلاحيات', go: '#/permissions', who: 'owner', steps: [
+    S('.content .notice', '«الصلاحيات» للمالك فقط. منها تتحكم بالضبط في ما يقدر كل موظف يعمله.'),
+    S('.content .tbl', 'لكل موظف أربع صلاحيات: العرض، والتعديل، والإدارة، والتقارير. تفعّلها أو توقفها بضغطة، وتُطبق فوراً.'),
+  ]},
+  { t: 'بطاقات الأصناف', go: '#/recipes', who: 'owner', steps: [
+    S('.content .notice', '«بطاقات الأصناف» هي وصفات الوجبات. النظام يحسب تكلفة كل وجبة تلقائياً من أسعار المواد في المخزن.'),
+    S('.content .rc-top, .content .card', 'كل بطاقة فيها اسم الوجبة، وسعر بيعها، وتكلفتها، ونسبة التكلفة من السعر، فتعرف ربحك في كل طبق.'),
+    S('#addRecipe', 'ومن «بطاقة صنف جديدة» تضيف وجبة، وتكتب موادها. تقدر تختار المادة من المخزن، أو تكتب أي اسم مادة بنفسك.'),
+  ]},
+  { t: 'الموردين', go: '#/suppliers', who: 'owner', steps: [
+    S('.content .tbl', 'صفحة «الموردين» فيها كل الموردين وأرقامهم وما يوردونه.'),
+    S('#addSup', 'ومن «إضافة مورد جديد» تضيف مورد، وتربطه بالبضاعة لما تسجّل الإضافة.'),
+  ]},
+  { t: 'سجل النشاطات', go: '#/audit', who: 'owner', steps: [
+    S('.content .tbl', '«سجل النشاطات» يسجل كل شيء يحصل في النظام: مين عمل إيش، ومتى، والقيمة قبل وبعد.'),
+    S('#fu', 'وتقدر تفلتر حسب الموظف، أو نوع العملية، أو التاريخ.'),
+    S('#csv', 'ومن هنا تنزّل السجل كملف.'),
+  ]},
+  { t: 'الإعدادات', go: '#/settings', who: 'owner', steps: [
+    S('#genForm', 'في «الإعدادات» تغيّر اسم المطعم، وشعاره، والعملة.'),
+    S('#newUnit', 'وتضيف وحدات القياس، مثل كيلو، ولتر، وحبة، وكرتونة.'),
+    S('#aLow', 'وهنا تشغّل أو توقف تنبيهات المخزون المنخفض.'),
+    S('#newEm', 'وهنا تضيف الإيميلات التي تستقبل التنبيهات. لما ينزل أي صنف تحت حده الأدنى، مثل العدس تحت خمسة كيلو، يصلك إيميل فوراً.'),
+    S('#updateApp2', 'وهنا أيضاً زر «تحديث النظام»، ورقم النسخة الحالية.'),
+    S('#openPanel', 'وفي آخر الصفحة كلمة «لوحة التحكم» الصغيرة. تفتح باسم مستخدم وكلمة مرور خاصة بها، ومنها تغيّر ألوان النظام وخطوطه.'),
+  ]},
+  { t: 'شاشة العامل (أمين المخزن)', go: '#/stock-badr', who: 'storekeeper', steps: [
+    S('#tabs', 'هكذا يشوف أمين المخزن النظام لما يدخل بحسابه: أقسام أقل، ومخزنه فقط.'),
+    S('.content .tbl', 'العامل يشوف الكميات، لكن لا يشوف أسعار التكلفة ولا قيمة المخزون، ولا يقدر يضيف بضاعة.'),
+    S('#outForm', 'وفي «صرف اليوم» يسجّل العامل ما صرفه: يختار المنتج، ويكتب الكمية، ويضغط «صرف».', { go: '#/out-badr' }),
+    S('.content .hint', 'وبعد التسجيل لا يقدر يحذف العملية. الحذف والتعديل للمدير فقط، وكل شيء ينحفظ في السجل.'),
+  ]},
+  { t: 'الخاتمة', go: '#/dashboard', who: 'owner', steps: [
+    S('#tabs', 'هذا هو نظام مخزن مطعم قتبان كاملاً. ابدأ يومك من لوحة التحكم، وسجّل كل إضافة وكل صرف، وراجع الملخص آخر اليوم.'),
+    S('#appUpdate', 'ولا تنسَ زر «تحديث» لما نضيف ميزات جديدة. شكراً لك.'),
+  ]},
+];
+
+/* ======================= المشغّل ======================= */
+const $ = id => document.getElementById(id);
+const ifr = $('ifr'), hl = $('hl'), fw = $('fw');
+let ci = 0, si = 0, playing = false, muted = false, timer = null, token = 0, voice = null, curKey = '';
+const flat = CHAPTERS.flatMap((c, i) => c.steps.map((s, j) => [i, j]));
+const W = () => ifr.contentWindow;
+
+function fit() {
+  const st = $('stage').getBoundingClientRect();
+  const k = Math.min((st.width - 30) / 1280, (st.height - 30) / 800);
+  fw.style.transform = `translate(-50%,-50%) scale(${k})`;
+}
+addEventListener('resize', fit); fit();
+
+function pickVoice() {
+  const vs = speechSynthesis.getVoices().filter(v => /^ar/i.test(v.lang));
+  voice = vs.find(v => /majed|maged|tarik|hamed|laila|zariyah|naayf/i.test(v.name)) || vs[0] || null;
+  const w = $('voiceWarn');
+  if (!voice && speechSynthesis.getVoices().length) {
+    w.hidden = false;
+    w.innerHTML = '🔈 لا يوجد صوت عربي مثبّت على جهازك، لذلك سيظهر الشرح مكتوباً أسفل الشاشة. لإضافة صوت عربي على الماك: إعدادات النظام ← تسهيلات الاستخدام ← المحتوى المنطوق ← صوت النظام ← إدارة الأصوات ← العربية.';
+  } else w.hidden = true;
+}
+if ('speechSynthesis' in window) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; } else muted = true;
+
+// تسجيل الدخول داخل النسخة التجريبية
+function loginAs(who) {
+  const w = W();
+  w.eval(`(function(){ const who=${JSON.stringify(who)};
+    if(!who){ session=null; try{sessionStorage.removeItem(SESSION_KEY)}catch(e){} return; }
+    const u = who==='storekeeper' ? (db.users.find(x=>x.role==='storekeeper'&&x.warehouse==='badr'&&x.active)||db.users.find(x=>x.role==='storekeeper')) : db.users.find(x=>x.role==='owner');
+    session={uid:u.id}; try{sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))}catch(e){}
+  })()`);
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function goRoute(route, who) {
+  const w = W();
+  try { w.document.getElementById('modal')?.open && w.document.getElementById('modal').close(); } catch (e) { }
+  loginAs(who);
+  w.location.hash = route; w.eval('render()');
+  await wait(350);
+}
+function findEl(sel) {
+  const d = W().document;
+  for (const s of sel.split(',')) { const e = d.querySelector(s.trim()); if (e && e.getClientRects().length) return e; }
+  return null;
+}
+async function highlight(sel) {
+  const e = findEl(sel);
+  if (!e) { hl.classList.remove('on'); return; }
+  e.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  await wait(450);
+  const r = e.getBoundingClientRect(), p = 8;
+  const x = Math.max(4, r.left - p), y = Math.max(4, r.top - p);
+  Object.assign(hl.style, { left: x + 'px', top: y + 'px', width: Math.min(1272 - x, r.width + p * 2) + 'px', height: Math.min(792 - y, r.height + p * 2) + 'px' });
+  hl.classList.add('on');
+}
+function say(text, my) {
+  return new Promise(res => {
+    const fallback = Math.max(3500, text.length * 95) / (+$('rate').value);
+    if (muted || !('speechSynthesis' in window) || !voice) { timer = setTimeout(res, fallback); return; }
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice; u.lang = voice.lang; u.rate = +$('rate').value;
+    let done = false; const fin = () => { if (!done) { done = true; clearTimeout(timer); res(); } };
+    u.onend = fin; u.onerror = fin;
+    timer = setTimeout(fin, fallback * 2 + 4000); // أمان لو لم يصل حدث النهاية
+    speechSynthesis.speak(u);
+  });
+}
+function renderChapters() {
+  $('chs').innerHTML = CHAPTERS.map((c, i) => `<button class="ch ${i === ci ? 'on' : ''}" data-i="${i}"><i>${i + 1}</i>${c.t}</button>`).join('');
+  document.querySelectorAll('.ch').forEach(b => b.onclick = () => jump(+b.dataset.i, 0));
+}
+function progress() {
+  const k = flat.findIndex(([a, b]) => a === ci && b === si);
+  $('prog').style.width = ((k + 1) / flat.length * 100) + '%';
+}
+async function runStep() {
+  const my = ++token;
+  const c = CHAPTERS[ci], s = c.steps[si];
+  $('tag').textContent = `${ci + 1}. ${c.t}`; renderChapters(); progress();
+  // الصفحة المطلوبة لهذه الخطوة: آخر go في الخطوات السابقة من نفس القسم، أو صفحة القسم
+  let route = c.go; for (let j = 0; j <= si; j++) if (c.steps[j].go) route = c.steps[j].go;
+  const key = route + '|' + c.who;
+  if (si === 0 || key !== curKey) { await goRoute(route, c.who); curKey = key; }
+  if (my !== token) return;
+  if (s.act) { try { s.act(W()); } catch (e) { } await wait(400); }
+  await highlight(s.sel);
+  if (my !== token) return;
+  $('sub').textContent = s.text;
+  await say(s.text, my);
+  if (my !== token) return;
+  if (s.after) { try { s.after(W()); } catch (e) { } }
+  await wait(500);
+  if (my !== token || !playing) return;
+  advance(1);
+}
+function advance(d) {
+  let k = flat.findIndex(([a, b]) => a === ci && b === si) + d;
+  if (k >= flat.length) { playing = false; $('play').textContent = '↺ إعادة'; hl.classList.remove('on'); $('sub').textContent = '🎉 انتهى الشرح — شكراً لك'; return; }
+  k = Math.max(0, k); [ci, si] = flat[k]; runStep();
+}
+function jump(c, s) { stopVoice(); ci = c; si = s; playing = true; $('play').textContent = '⏸ إيقاف'; runStep(); }
+function stopVoice() { token++; clearTimeout(timer); try { speechSynthesis.cancel(); } catch (e) { } }
+
+$('go').onclick = () => { $('start').remove(); playing = true; ci = 0; si = 0; runStep(); };
+$('play').onclick = () => {
+  if ($('play').textContent.includes('إعادة')) return jump(0, 0);
+  if (playing) { playing = false; stopVoice(); $('play').textContent = '▶ تشغيل'; }
+  else { playing = true; $('play').textContent = '⏸ إيقاف'; runStep(); }
+};
+$('next').onclick = () => { stopVoice(); playing = true; $('play').textContent = '⏸ إيقاف'; const k = CHAPTERS[ci]; ci = Math.min(CHAPTERS.length - 1, ci + 1); si = 0; runStep(); };
+$('prev').onclick = () => { stopVoice(); playing = true; $('play').textContent = '⏸ إيقاف'; ci = Math.max(0, si > 0 ? ci : ci - 1); si = 0; runStep(); };
+$('mute').onclick = () => { muted = !muted; $('mute').textContent = muted ? '🔇 بدون صوت' : '🔊 الصوت'; if (muted) try { speechSynthesis.cancel(); } catch (e) { } };
+$('bar').onclick = e => { const r = $('bar').getBoundingClientRect(); const f = (r.right - e.clientX) / r.width; const [a, b] = flat[Math.min(flat.length - 1, Math.floor(f * flat.length))]; jump(a, b); };
+renderChapters();
+</script>
+</body>
+</html>
