@@ -152,6 +152,16 @@ async function cloudReload() {
 async function cloudBoot() {
   if (!sb) { cloudState.booting = false; cloudState.offline = true; render(); return; }
   render();
+  // رابط «تغيير كلمة المرور» القادم من الإيميل: ?rt=...
+  const rt = new URLSearchParams(location.search).get('rt');
+  if (rt) {
+    history.replaceState(null, '', location.pathname + '#/new-password');
+    try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { }
+    const { error } = await sb.auth.verifyOtp({ token_hash: rt, type: 'recovery' });
+    cloudState.booting = false; cloudState.hasOwner = true;
+    if (error) { location.hash = '#/login'; render(); toast('الرابط منتهي أو استُخدم من قبل — اطلب رابطاً جديداً من «نسيت كلمة المرور؟»', 'bad'); return; }
+    cloudState.recovery = true; render(); return;
+  }
   try {
     const { data: { session: s } } = await sb.auth.getSession();
     if (s) { await cloudAfterAuth(); return; }
@@ -278,20 +288,61 @@ function cloudImportLocal() {
   toast('⏳ جارٍ رفع البيانات إلى قاعدة البيانات…');
 }
 function cloudResetView() {
-  return `<div class="auth"><div class="auth-card">
+  return `<div class="auth"><form class="auth-card" id="resetForm" autocomplete="off">
     <div class="brand"><div class="logo">${logoSVG()}</div><h1>نسيت كلمة المرور؟</h1></div>
-    <div class="notice" style="margin-bottom:14px">🔐 لحماية الحسابات، تغيير كلمة المرور يتم من داخل النظام:<br><br>
-      • <b>العامل أو المدير:</b> اطلب من مالك النظام تغيير كلمة مرورك من «المستخدمون ← كلمة المرور».<br>
-      • <b>المالك:</b> تواصل مع الدعم الفني لإعادة تعيين كلمة المرور من لوحة Supabase.<br><br>
-      رقم المالك المسجّل: <b class="num" dir="ltr">${esc(OWNER_PHONE)}</b></div>
-    <a class="btn btn-ghost btn-block" href="#/login">العودة لتسجيل الدخول</a></div></div>`;
+    <div class="notice" style="margin-bottom:14px"><span>📧 <b>المالك:</b> اكتب اسم المستخدم، وسيصلك رابط تغيير كلمة المرور على إيميل الاسترجاع المسجّل في الإعدادات.<br><br>
+      • <b>العامل أو المدير:</b> اطلب من مالك النظام تغيير كلمة مرورك من «المستخدمون ← كلمة المرور».</span></div>
+    <label>اسم المستخدم</label><input class="input num" name="username" required dir="ltr" autocomplete="username" placeholder="owner">
+    <button class="btn btn-gold btn-block" type="submit">إرسال رابط التغيير على الإيميل</button>
+    <a class="btn btn-ghost btn-block" href="#/login" style="margin-top:8px">العودة لتسجيل الدخول</a></form></div>`;
+}
+function bindCloudReset() {
+  $('#resetForm').onsubmit = async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector('[type=submit]'), label = btn.textContent;
+    btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…';
+    try {
+      const { data, error } = await sb.functions.invoke('password-reset', { body: { username: e.target.username.value.trim() } });
+      if (error) throw error;
+      if (data && data.error) throw new Error(data.error);
+      toast((data && data.message) || 'تم الإرسال — افحص بريدك', 'ok');
+      e.target.reset();
+    } catch (err) { console.error(err); toast('تعذّر الإرسال: ' + cloudMsg(err), 'bad'); }
+    btn.disabled = false; btn.textContent = label;
+  };
+}
+function cloudNewPasswordView() {
+  return `<div class="auth"><form class="auth-card" id="newPwForm" autocomplete="off">
+    <div class="brand"><div class="logo">${logoSVG()}</div><h1>كلمة مرور جديدة</h1><div class="sub">اكتب كلمة المرور الجديدة لحساب المالك</div></div>
+    <label>كلمة المرور الجديدة (8 أحرف على الأقل)</label>${pwField('password', '••••••••').replace('autocomplete="current-password"', 'autocomplete="new-password" minlength="8"')}
+    <label>تأكيد كلمة المرور</label>${pwField('password2', '••••••••').replace('autocomplete="current-password"', 'autocomplete="new-password"')}
+    <button class="btn btn-gold btn-block" type="submit">حفظ كلمة المرور والدخول</button></form></div>`;
+}
+function bindCloudNewPassword() {
+  bindPwToggles();
+  $('#newPwForm').onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (f.password.length < 8) return toast('كلمة المرور 8 أحرف على الأقل', 'bad');
+    if (f.password !== f.password2) return toast('كلمتا المرور غير متطابقتين', 'bad');
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true; btn.textContent = 'جارٍ الحفظ…';
+    const { error } = await sb.auth.updateUser({ password: f.password });
+    if (error) { btn.disabled = false; btn.textContent = 'حفظ كلمة المرور والدخول'; return toast('تعذّر الحفظ: ' + cloudMsg(error), 'bad'); }
+    cloudState.recovery = false;
+    const u = await cloudAfterAuth();
+    if (!u) return;
+    audit('تغيير كلمة المرور عبر رابط الإيميل', u.name);
+    location.hash = '#/dashboard'; render();
+    toast('✅ تم تغيير كلمة المرور', 'ok');
+  };
 }
 // يُستدعى من render() — يرجع true إذا تولّى عرض الصفحة
 function cloudRender(app, r) {
   if (!CLOUD) return false;
   if (cloudState.booting) { app.innerHTML = cloudLoadingView(); return true; }
   if (cloudState.offline && !cloudState.ready) { app.innerHTML = cloudOfflineView(); $('#cloudRetry').onclick = () => { cloudState.offline = false; cloudState.booting = true; cloudBoot(); }; return true; }
-  if (r === 'reset') { app.innerHTML = cloudResetView(); return true; }
+  if (cloudState.recovery) { app.innerHTML = cloudNewPasswordView(); bindCloudNewPassword(); return true; }
+  if (r === 'reset') { app.innerHTML = cloudResetView(); bindCloudReset(); return true; }
   if (!cloudState.ready && !cloudState.hasOwner) { app.innerHTML = cloudSetupView(); bindCloudSetup(); return true; }
   if (cloudState.ready && session && !me()) { cloudLogout(true); return true; }
   return false;

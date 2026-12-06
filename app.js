@@ -913,7 +913,7 @@ const stocktakeView = {
         <div class="field"><label>الشهر</label><select class="input" id="stkMonth">${list.map(s => opt(s.month, monthLabel(s.month), st?.month)).join('')}</select></div>
       </div>
       ${st ? `<div class="today-date-bar">📅 تاريخ الجرد: ${esc(arDate(fmtDate(st.date)))}</div>
-        <div class="notice" style="margin-bottom:12px">🔒 الجرد ثابت: كميات «جرد بداية الشهر» لا تنقص عند الصرف. الصرف والوارد يظهران في أعمدة منفصلة.${st.editedAt ? ` <b>(عُدِّل يدوياً بواسطة ${esc(userName(st.editedBy))} — ${esc(fmtDate(st.editedAt))})</b>` : ''}</div>
+        <div class="notice" style="margin-bottom:12px"><span>🔒 الجرد ثابت: كميات «جرد بداية الشهر» لا تنقص عند الصرف. الصرف والوارد يظهران في أعمدة منفصلة.${st.editedAt ? ` <b>(عُدِّل يدوياً بواسطة ${esc(userName(st.editedBy))} — ${esc(fmtDate(st.editedAt))})</b>` : ''}</span></div>
         ${sumCards([[st.items.length, 'منتج في الجرد'], [fmtN(st.items.reduce((s, g) => s + monthFlow(g.itemId, st.month).out, 0), 2), 'إجمالي المصروف خلال الشهر']])}
         ${stkTable(st)}` : '<div class="empty">لا يوجد جرد بعد</div>'}
     </section>`;
@@ -1368,9 +1368,13 @@ const settings = {
         <div class="card mt"><div class="card-h"><h3>📧 إيميلات استقبال التنبيهات</h3></div><div class="card-b">
           ${chipList(alertEmails(), 'em')}
           <div class="inline-add"><input class="input num" id="newEm" type="email" dir="ltr" placeholder="name@gmail.com" inputmode="email" autocomplete="off"><button class="btn btn-dark" id="addEm">${icon('plus')} إضافة إيميل</button></div>
-          <div class="notice mt small">${icon('alert')} عند نزول أي منتج تحت <b>الحد الأدنى</b> الخاص به يُرسل إيميل تنبيه إلى كل العناوين أعلاه. الحد الأدنى لكل منتج تغيّره من زر التعديل ✏️ بجانب المنتج في المخزن (مثلاً: العدس 5 كيلو).</div>
+          <div class="notice mt small">${icon('alert')} <span>عند نزول أي منتج تحت <b>الحد الأدنى</b> الخاص به يُرسل إيميل تنبيه إلى كل العناوين أعلاه. الحد الأدنى لكل منتج تغيّره من زر التعديل ✏️ بجانب المنتج في المخزن (مثلاً: العدس 5 كيلو).</span></div>
           <button class="btn btn-ghost btn-sm mt" id="testEm" type="button">📨 إرسال إيميل تجريبي</button>
         </div></div>
+        ${CLOUD && isOwner() ? `<div class="card mt"><div class="card-h"><h3>🔑 إيميل استرجاع كلمة مرور المالك</h3></div><div class="card-b">
+          <div class="inline-add"><input class="input num" id="recEm" type="email" dir="ltr" placeholder="name@gmail.com" inputmode="email" autocomplete="off" value="${esc(me().recoveryEmail || '')}"><button class="btn btn-dark" id="saveRecEm">حفظ</button></div>
+          <div class="notice mt small">${icon('shield')} <span>إذا نسيت كلمة المرور، اضغط «نسيت كلمة المرور؟» في صفحة الدخول فيصلك رابط التغيير على هذا الإيميل. لا يستطيع أحد غيرك تعديله.</span></div>
+        </div></div>` : ''}
         <div class="card mt"><div class="card-h"><h3 style="color:var(--bad)">${icon('trash')} بيانات النظام</h3></div><div class="card-b">
           <div class="set-row"><div class="t"><b>نسخة احتياطية Excel</b><span>المنتجات والحركات والمستخدمون في ملف Excel بعدة أوراق</span></div><button class="btn btn-gold btn-sm" id="backupXlsx">${icon('download')} Excel</button></div>
           <div class="set-row"><div class="t"><b>نسخة احتياطية JSON</b><span>نسخة كاملة يمكن استرجاعها</span></div><button class="btn btn-ghost btn-sm" id="backup">${icon('download')} تنزيل</button></div>
@@ -1403,6 +1407,13 @@ const settings = {
       await sendAlertEmail({ test: true });
       if (b.isConnected) { b.disabled = false; b.textContent = '📨 إرسال إيميل تجريبي'; }
     };
+    $('#saveRecEm') && ($('#saveRecEm').onclick = () => {
+      const v = $('#recEm').value.trim().toLowerCase();
+      if (v && !emailOk(v)) return toast('الإيميل غير صحيح — مثال: name@gmail.com', 'bad');
+      me().recoveryEmail = v; audit('تعديل الإعدادات', v ? `إيميل استرجاع كلمة المرور: ${v}` : 'حذف إيميل استرجاع كلمة المرور');
+      toast(v ? '✅ تم حفظ إيميل الاسترجاع' : 'تم حذف إيميل الاسترجاع', 'ok'); render();
+    });
+    $('#recEm') && ($('#recEm').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('#saveRecEm').click(); } });
     [['#newUnit', '#addUnit'], ['#newCat', '#addCat'], ['#newEm', '#addEm']].forEach(([i, b]) => $(i).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $(b).click(); } });
     $$('[data-rm-unit]').forEach(b => b.onclick = () => { const u = s.units[b.dataset.rmUnit]; if (db.items.some(i => i.unit === u)) return toast(`الوحدة «${u}» مستخدمة في أصناف`, 'bad'); s.units.splice(b.dataset.rmUnit, 1); audit('تعديل الإعدادات', `حذف وحدة: ${u}`); render(); });
     $$('[data-rm-cat]').forEach(b => b.onclick = () => { const c = s.categories[b.dataset.rmCat]; if (db.items.some(i => i.category === c)) return toast(`الفئة «${c}» مستخدمة في أصناف`, 'bad'); s.categories.splice(b.dataset.rmCat, 1); audit('تعديل الإعدادات', `حذف فئة: ${c}`); render(); });
