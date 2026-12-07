@@ -221,6 +221,14 @@ function cloudRtTick() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && Date.now() - cloudResyncAt > 60000) cloudResync();
 });
+// لو انقطع الاتصال («غير متصل»): نحاول كل 20 ثانية نجلب كل البيانات ونعيد الاشتراك بالتحديث الفوري
+// حتى لا تبقى الشاشة على بيانات قديمة أو ناقصة
+async function cloudReconnect() {
+  if (!cloudState.ready || !cloudState.offline || cloudState.pending || !navigator.onLine) return;
+  try { cloudResyncAt = Date.now(); await cloudReload(); cloudSubscribe(); cloudSyncPill(); cloudLater(); } catch (e) { }
+}
+setInterval(cloudReconnect, 20000);
+addEventListener('online', () => setTimeout(cloudReconnect, 1500));
 function cloudSubscribe() {
   if (cloudState.channel) sb.removeChannel(cloudState.channel);
   cloudState.channel = sb.channel('qatban-records')
