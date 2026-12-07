@@ -340,3 +340,6 @@ dialog.modal::backdrop{background:rgba(20,18,12,.55)}
 .panel-link:hover{opacity:1}
 .panel-gate + #themeCard{margin-top:10px}
 .link-btn{background:none;border:0;padding:0;font:inherit;cursor:pointer;text-decoration:underline}
+
+/* أرقام الجداول تحت عنوان عمودها بالضبط (العنوان محاذى لليمين) */
+.tbl td.num,.tbl th.num{text-align:right}
