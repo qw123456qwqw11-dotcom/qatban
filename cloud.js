@@ -203,10 +203,29 @@ async function cloudAfterAuth() {
     toast('تعذّر الاتصال بقاعدة البيانات: ' + cloudMsg(e), 'bad'); render(); return false;
   }
 }
+// إعادة تحميل كاملة من الخادم (بدون مقاطعة حفظ جارٍ)
+let cloudResyncAt = Date.now(), cloudRtCount = 0, cloudRtTimer = null;
+function cloudResync() {
+  if (!cloudState.ready || cloudState.pending) return;
+  cloudResyncAt = Date.now();
+  cloudReload().catch(() => { });
+}
+// التحديث الفوري قد يُسقط بعض الأحداث عند وصول دفعة كبيرة (مثل إدخال عشرات الأصناف مرة واحدة)
+// لذلك بعد أي دفعة كبيرة نعيد تحميل كل البيانات من الخادم حتى تتطابق الشاشة مع قاعدة البيانات
+function cloudRtTick() {
+  cloudRtCount++;
+  clearTimeout(cloudRtTimer);
+  cloudRtTimer = setTimeout(() => { if (cloudRtCount >= 10) cloudResync(); cloudRtCount = 0; }, 2000);
+}
+// عند الرجوع للتطبيق بعد غياب (مثل تطبيق سطح المكتب أو الجوال) نجلب آخر نسخة
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && Date.now() - cloudResyncAt > 60000) cloudResync();
+});
 function cloudSubscribe() {
   if (cloudState.channel) sb.removeChannel(cloudState.channel);
   cloudState.channel = sb.channel('qatban-records')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => {
+      cloudRtTick();
       if (p.eventType === 'DELETE') { const o = p.old || {}; if (o.collection) cloudRemove(o.collection, o.id); }
       else if (p.new && p.new.collection) {
         const r = p.new;
