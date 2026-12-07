@@ -14,10 +14,12 @@ const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 const fmtN = (n, d = 2) => Number(round(n, d)).toLocaleString('en-US', { maximumFractionDigits: d });
 const pad = n => String(n).padStart(2, '0');
 const fmtDate = ts => { const d = new Date(ts); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-const fmtTime = ts => { const d = new Date(ts); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fmtTime = ts => { const d = new Date(ts), h = d.getHours(); return `${h % 12 || 12}:${pad(d.getMinutes())} ${h < 12 ? 'ص' : 'م'}`; };
 const dayKey = ts => fmtDate(ts);
 const isToday = ts => dayKey(ts) === dayKey(Date.now());
 const todayStr = () => dayKey(Date.now());
+// تاريخ مكتمل وصحيح (سنة من 4 أرقام ≥ 2000) — حتى لا يُطبَّق التاريخ وأنت ما زلت تكتب السنة
+const dayOk = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '') && v >= '2000-01-01' && !isNaN(new Date(v + 'T12:00:00'));
 const AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const arDate = s => { const d = new Date(s + 'T12:00:00'); return isNaN(d) ? s : `${AR_DAYS[d.getDay()]} ${d.getDate()} ${AR_MONTHS[d.getMonth()]} ${d.getFullYear()}`; };
@@ -820,11 +822,11 @@ const historyView = {
   },
   bind() {
     const read = () => { hist.wh = $('#histWh')?.value || hist.wh; hist.day = $('#histDate').value; };
-    $('#histShow').onclick = () => { read(); if (!hist.day) return toast('اختر التاريخ', 'bad'); hist.shown = true; render(); };
+    $('#histShow').onclick = () => { read(); if (!dayOk(hist.day)) return toast('اكتب التاريخ كاملاً (اليوم/الشهر/السنة)', 'bad'); if (hist.day > todayStr()) return toast('لا يمكن اختيار تاريخ في المستقبل', 'bad'); hist.shown = true; render(); };
     $('#addPast') && ($('#addPast').onclick = () => { read(); pastTxModal(); });
     $('#addPastHere') && ($('#addPastHere').onclick = () => pastTxModal());
     $('#printHist').onclick = () => {
-      read(); if (!hist.day) return toast('اختر التاريخ أولاً', 'bad');
+      read(); if (!dayOk(hist.day)) return toast('اكتب التاريخ كاملاً أولاً', 'bad');
       const wh = isAdminUser() ? (hist.wh || 'badr') : myWarehouse(); const tx = txOf(wh, hist.day);
       printOut(`📅 سجل يوم ${arDate(hist.day)}`, WAREHOUSES[wh], `<h3>➕ المضاف</h3>${txTable(tx.filter(t => t.type === 'in'), false, true)}<h3>➖ المصروف</h3>${txTable(tx.filter(t => t.type === 'out'), false, true)}`);
     };
@@ -851,7 +853,8 @@ function pastTxModal() {
     },
     onSubmit(f) {
       const name = f.name.trim(), q = num(f.qty);
-      if (!f.day) { toast('اختر التاريخ', 'bad'); return false; }
+      if (!dayOk(f.day)) { toast('اكتب التاريخ كاملاً (اليوم/الشهر/السنة)', 'bad'); return false; }
+      if (f.day > todayStr()) { toast('لا يمكن تسجيل حركة في تاريخ مستقبلي', 'bad'); return false; }
       if (!name) { toast('أدخل اسم المنتج', 'bad'); return false; }
       if (q <= 0) { toast('أدخل كمية صحيحة', 'bad'); return false; }
       const it = findOrCreateItem(f.wh, name, f.unit.trim());
@@ -1321,20 +1324,27 @@ const auditView = {
         <select class="input" id="fa"><option value="">كل العمليات</option>${actions.map(a => opt(a, a, auF.action)).join('')}</select>
         <label class="small">من <input class="input" type="date" id="ff" value="${auF.from}" style="min-width:0"></label>
         <label class="small">إلى <input class="input" type="date" id="ft" value="${auF.to}" style="min-width:0"></label>
-      </div><div class="grow"></div><span class="badge b-gold num">${list.length}</span>
+      </div><div class="grow"></div><span class="badge b-gold num" id="auCount">${list.length}</span>
       <button class="btn btn-ghost" id="csv">${icon('download')} تصدير CSV</button></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>المستخدم</th><th>نوع العملية</th><th>التاريخ والوقت</th><th>الصنف المتأثر</th><th>الكمية قبل</th><th>الكمية بعد</th><th>حالة العملية</th></tr></thead><tbody>
-      ${list.slice(0, 300).map(a => `<tr><td><b>${esc(userName(a.userId))}</b></td><td>${esc(a.action)}</td><td class="num small">${fmtDate(a.date)} ${fmtTime(a.date)}</td>
-        <td>${esc(a.item)}</td><td class="num">${a.before === '' ? '—' : esc(typeof a.before === 'number' ? fmtN(a.before, 3) : a.before)}</td>
-        <td><span class="num">${a.after === '' ? '—' : esc(typeof a.after === 'number' ? fmtN(a.after, 3) : a.after)}</span> ${delta(a)}</td>
-        <td><span class="badge ${st(a.status)}">${esc(a.status)}</span></td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا توجد نشاطات مطابقة</td></tr>'}
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>المستخدم</th><th>نوع العملية</th><th>التاريخ والوقت</th><th>الصنف المتأثر</th><th>الكمية قبل</th><th>الكمية بعد</th><th>حالة العملية</th></tr></thead><tbody id="auBody">
+      ${this.rows(list)}
       </tbody></table></div></div>`;
   },
+  rows(list) {
+    const st = s => s === 'ناجحة' ? 'b-ok' : s === 'مرفوضة' ? 'b-bad' : 'b-warn';
+    const delta = a => { if (a.before === '' || typeof a.before !== 'number' || typeof a.after !== 'number') return ''; const d = round(a.after - a.before, 3); return d ? `<span class="${d > 0 ? 'delta-up' : 'delta-down'} num small">${d > 0 ? '+' : ''}${fmtN(d, 3)}</span>` : ''; };
+    return `${list.slice(0, 300).map(a => `<tr><td><b>${esc(userName(a.userId))}</b></td><td>${esc(a.action)}</td><td class="num small">${fmtDate(a.date)} ${fmtTime(a.date)}</td>
+        <td>${esc(a.item)}</td><td class="num">${a.before === '' ? '—' : esc(typeof a.before === 'number' ? fmtN(a.before, 3) : a.before)}</td>
+        <td><span class="num">${a.after === '' ? '—' : esc(typeof a.after === 'number' ? fmtN(a.after, 3) : a.after)}</span> ${delta(a)}</td>
+        <td><span class="badge ${st(a.status)}">${esc(a.status)}</span></td></tr>`).join('') || '<tr><td colspan="7" class="empty">لا توجد نشاطات مطابقة</td></tr>'}`;
+  },
+  refresh() { const l = this.list(); $('#auBody').innerHTML = this.rows(l); $('#auCount').textContent = l.length; },
   bind() {
-    $('#fu').onchange = e => { auF.user = e.target.value; render(); };
-    $('#fa').onchange = e => { auF.action = e.target.value; render(); };
-    $('#ff').onchange = e => { auF.from = e.target.value; render(); };
-    $('#ft').onchange = e => { auF.to = e.target.value; render(); };
+    $('#fu').onchange = e => { auF.user = e.target.value; auditView.refresh(); };
+    $('#fa').onchange = e => { auF.action = e.target.value; auditView.refresh(); };
+    // التاريخ: يُطبَّق فقط عند اكتماله (أو مسحه) — والخانة لا يُعاد رسمها فتكمل كتابة السنة براحتك
+    const dateF = (id, k) => { const el = $(id); el.oninput = el.onchange = () => { const v = el.value; if (!v || dayOk(v)) { if (auF[k] !== v) { auF[k] = v; auditView.refresh(); } } }; };
+    dateF('#ff', 'from'); dateF('#ft', 'to');
     $('#csv').onclick = () => {
       const rows = [['المستخدم', 'العملية', 'التاريخ', 'الوقت', 'الصنف', 'قبل', 'بعد', 'الحالة'], ...auditView.list().map(a => [userName(a.userId), a.action, fmtDate(a.date), fmtTime(a.date), a.item, a.before, a.after, a.status])];
       const csv = '﻿' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -1510,8 +1520,7 @@ const settings = {
       <div>
         <div class="card"><div class="card-h"><h3>${icon('alert')} إعدادات التنبيهات</h3></div><div class="card-b">
           <div class="set-row"><div class="t"><b>تنبيه المخزون المنخفض</b><span>عند نزول أي صنف تحت الحد الأدنى</span></div><label class="switch"><input type="checkbox" id="aLow" ${s.alertLowStock ? 'checked' : ''}><span></span></label></div>
-          <div class="set-row"><div class="t"><b>التقرير اليومي</b><span>ملخص الوارد والصرف نهاية اليوم</span></div>
-            <input class="input num" type="time" id="aTime" value="${esc(s.alertTime)}" style="width:110px" ${s.alertDaily ? '' : 'disabled'}><label class="switch"><input type="checkbox" id="aDaily" ${s.alertDaily ? 'checked' : ''}><span></span></label></div>
+          <div class="set-row"><div class="t"><b>التقرير اليومي بالإيميل</b><span>قريباً — غير مفعّل حالياً. التقرير اليومي متاح الآن من «ملخص اليوم» ← طباعة الملخص</span></div><span class="badge b-mute">قريباً</span></div>
         </div></div>
         <div class="card mt"><div class="card-h"><h3>📧 إيميلات استقبال التنبيهات</h3></div><div class="card-b">
           ${chipList(alertEmails(), 'em')}
@@ -1571,8 +1580,6 @@ const settings = {
     $$('[data-rm-cat]').forEach(b => b.onclick = () => { const c = s.categories[b.dataset.rmCat]; if (db.items.some(i => i.category === c)) return toast(`الفئة «${c}» مستخدمة في أصناف`, 'bad'); s.categories.splice(b.dataset.rmCat, 1); audit('تعديل الإعدادات', `حذف فئة: ${c}`); render(); });
     $$('[data-rm-em]').forEach(b => b.onclick = () => { s.alertEmails = alertEmails(); const w = s.alertEmails[b.dataset.rmEm]; s.alertEmails.splice(b.dataset.rmEm, 1); audit('تعديل الإعدادات', `حذف إيميل تنبيهات: ${w}`); render(); });
     $('#aLow').onchange = e => { s.alertLowStock = e.target.checked; audit('تعديل الإعدادات', 'تنبيه المخزون المنخفض', '', e.target.checked ? 'مفعّل' : 'موقوف'); };
-    $('#aDaily').onchange = e => { s.alertDaily = e.target.checked; $('#aTime').disabled = !e.target.checked; save(); };
-    $('#aTime').onchange = e => { s.alertTime = e.target.value; save(); };
     $('#backupXlsx').onclick = downloadBackup;
     $('#backup').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' })); a.download = `qatban-backup-${fmtDate(Date.now())}.json`; a.click(); };
     $('#resetDb') && ($('#resetDb').onclick = () => confirmBox('إعادة ضبط البيانات', 'سيتم حذف جميع البيانات واستعادة البيانات التجريبية. لا يمكن التراجع.', () => { const keep = me().id; db = seed(); save(); if (!db.users.some(u => u.id === keep)) { session = null; } toast('تمت إعادة الضبط'); }));
