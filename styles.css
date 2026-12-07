@@ -343,3 +343,10 @@ dialog.modal::backdrop{background:rgba(20,18,12,.55)}
 
 /* أرقام الجداول تحت عنوان عمودها بالضبط (العنوان محاذى لليمين) */
 .tbl td.num,.tbl th.num{text-align:right}
+
+/* قائمة اختيار الأصناف (تظهر بالضغط على الخانة وتبحث أثناء الكتابة) */
+.ac-host{position:relative}
+.ac-pop{position:absolute;inset-inline:0;z-index:50;max-height:260px;overflow:auto;background:#fff;border:1px solid var(--line,#e8e1cf);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.14);padding:4px}
+.ac-item{padding:9px 12px;border-radius:8px;cursor:pointer;font-size:14px;color:#24211b}
+.ac-item:hover,.ac-item.on{background:#FBF3D9}
+.ac-empty{padding:10px 12px;font-size:13px;color:#7a7363}

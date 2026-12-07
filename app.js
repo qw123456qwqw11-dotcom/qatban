@@ -213,6 +213,53 @@ function openModal({ title, body, submit = 'حفظ', danger = false, onSubmit, o
   m.showModal();
   onMount?.(m);
 }
+/* ---------- قائمة اختيار تظهر بالضغط وتبحث أثناء الكتابة ----------
+   بديل لـ <datalist> لأن Safari (وتطبيق سطح المكتب والجوال) لا يعرضها عند الضغط على الخانة.
+   يعمل تلقائياً مع أي خانة فيها list="..." — ويقرأ الخيارات من الـ datalist لحظة الفتح */
+const acNorm = s => String(s || '').trim().toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/\s+/g, ' ');
+const AC = { inp: null, pop: null, opts: [], hi: -1 };
+function acOptions(inp) {
+  const dl = document.getElementById(inp.dataset.list);
+  return dl ? [...dl.options].map(o => ({ v: o.value, d: o.textContent && o.textContent !== o.value ? o.textContent : '' })).filter(o => o.v) : [];
+}
+function acHide() { AC.pop?.remove(); AC.pop = null; AC.inp = null; AC.hi = -1; }
+function acShow(inp) {
+  const all = acOptions(inp), q = acNorm(inp.value);
+  let list = q ? all.filter(o => acNorm(o.v).includes(q)) : all;
+  list.sort((a, b) => q ? (acNorm(b.v).startsWith(q) - acNorm(a.v).startsWith(q)) : 0);
+  if (list.length === 1 && acNorm(list[0].v) === q) list = [];
+  AC.opts = list.slice(0, 300); AC.hi = -1;
+  if (!AC.pop || AC.inp !== inp) { acHide(); AC.pop = document.createElement('div'); AC.pop.className = 'ac-pop'; const host = inp.parentElement; host.classList.add('ac-host'); host.appendChild(AC.pop); AC.inp = inp; }
+  AC.pop.style.top = (inp.offsetTop + inp.offsetHeight + 4) + 'px';
+  AC.pop.innerHTML = AC.opts.length
+    ? AC.opts.map((o, i) => `<div class="ac-item" data-i="${i}">${esc(o.v)}${o.d ? `<span class="muted small"> — ${esc(o.d)}</span>` : ''}</div>`).join('')
+    : `<div class="ac-empty">${all.length ? 'لا يوجد صنف بهذا الاسم — سيُضاف كصنف جديد' : 'لا توجد أصناف هنا بعد — اكتب اسم الصنف الجديد'}</div>`;
+  AC.pop.querySelectorAll('.ac-item').forEach(el => el.onmousedown = e => { e.preventDefault(); acPick(+el.dataset.i); });
+}
+function acPick(i) {
+  const o = AC.opts[i], inp = AC.inp; if (!o || !inp) return;
+  inp.value = o.v; acHide();
+  inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+  acHide();
+}
+function acMark() { AC.pop?.querySelectorAll('.ac-item').forEach((el, i) => el.classList.toggle('on', i === AC.hi)); AC.pop?.querySelector('.ac-item.on')?.scrollIntoView({ block: 'nearest' }); }
+document.addEventListener('focusin', e => {
+  const inp = e.target;
+  if (!(inp instanceof HTMLInputElement)) return;
+  if (inp.hasAttribute('list')) { inp.dataset.list = inp.getAttribute('list'); inp.removeAttribute('list'); inp.autocomplete = 'off'; }
+  if (inp.dataset.list && !inp.readOnly) acShow(inp);
+});
+document.addEventListener('input', e => { const inp = e.target; if (inp instanceof HTMLInputElement && inp.dataset.list && document.activeElement === inp) acShow(inp); });
+document.addEventListener('click', e => { const inp = e.target; if (inp instanceof HTMLInputElement && inp.dataset.list && !inp.readOnly && !AC.pop) acShow(inp); });
+document.addEventListener('focusout', e => { if (e.target === AC.inp) setTimeout(() => { if (document.activeElement !== AC.inp) acHide(); }, 120); });
+document.addEventListener('keydown', e => {
+  if (!AC.pop || e.target !== AC.inp) return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); AC.hi = Math.min(AC.opts.length - 1, AC.hi + 1); acMark(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); AC.hi = Math.max(0, AC.hi - 1); acMark(); }
+  else if (e.key === 'Enter' && AC.hi >= 0) { e.preventDefault(); acPick(AC.hi); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); acHide(); }
+}, true);
+
 const confirmBox = (title, text, onYes) => openModal({ title, body: `<p style="margin:0">${text}</p>`, submit: 'تأكيد', danger: true, onSubmit: onYes });
 const badgeStock = it => it.qty <= 0 ? '<span class="badge b-bad">نفد</span>' : it.qty < it.min ? '<span class="badge b-warn">منخفض</span>' : '<span class="badge b-ok">متوفر</span>';
 const statusBadge = a => a ? '<span class="badge b-ok">نشط</span>' : '<span class="badge b-mute">معطّل</span>';
