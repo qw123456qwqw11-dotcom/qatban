@@ -368,3 +368,28 @@ dialog.modal::backdrop{background:rgba(20,18,12,.55)}
 .sec-move{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;padding:8px 10px;background:#faf7ee;border-radius:10px}
 .input-sm{padding:5px 8px;font-size:13px;min-width:130px}
 .mt{margin-top:16px}
+.search{position:relative}
+.sec-clear{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);border:0;background:#efe8d6;color:#6b5512;width:24px;height:24px;border-radius:50%;cursor:pointer;font-size:12px;line-height:1}
+.sec-clear:hover{background:var(--bad-bg);color:var(--bad)}
+.sec-clear[hidden]{display:none}
+/* اختيار صنف داخل القسم + نافذة إضافة أصناف للقسم */
+.sec-pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.sec-pick select{max-width:420px;flex:1;min-width:220px;font-weight:600;cursor:pointer}
+.sec-add-bar{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.sec-add-bar select{flex:1}
+.sec-add-list{max-height:52vh;overflow:auto;border:1px solid var(--line,#e8e1cf);border-radius:12px;padding:4px}
+.sa-h{position:sticky;top:0;background:#faf7ee;font-weight:700;font-size:12.5px;color:#7a6a3a;padding:6px 10px;border-radius:8px;z-index:1}
+.sa-row{display:grid;grid-template-columns:22px 1fr auto auto;gap:10px;align-items:center;padding:10px;border-radius:10px;cursor:pointer;border-bottom:1px solid #f3eee2}
+.sa-row:hover{background:#FBF3D9}
+.sa-row:has(input:checked){background:#F6EAC2}
+.sa-row input{width:18px;height:18px;accent-color:var(--gold,#C9A227)}
+.sa-q{font-weight:700;text-align:right;min-width:48px}
+.sa-u{color:#8a8170;font-size:13px;min-width:44px}
+/* يوم القسم + النواقص */
+.sec-day{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.sec-day label{font-weight:700;font-size:13px}
+.sec-day input{max-width:170px}
+.min-in{width:84px;min-width:0;text-align:center}
+tr.need-row td{background:#FFF6F2}
+.sh-sec{margin-bottom:12px}
+.sh-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}

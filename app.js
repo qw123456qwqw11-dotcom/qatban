@@ -235,7 +235,7 @@ function acShow(inp) {
   AC.pop.style.top = (inp.offsetTop + inp.offsetHeight + 4) + 'px';
   AC.pop.innerHTML = AC.opts.length
     ? AC.opts.map((o, i) => `<div class="ac-item" data-i="${i}">${esc(o.v)}${o.d ? `<span class="muted small"> — ${esc(o.d)}</span>` : ''}</div>`).join('')
-    : `<div class="ac-empty">${all.length ? 'لا يوجد صنف بهذا الاسم — سيُضاف كصنف جديد' : 'لا توجد أصناف هنا بعد — اكتب اسم الصنف الجديد'}</div>`;
+    : `<div class="ac-empty">${inp.dataset.empty ? esc(inp.dataset.empty) : all.length ? 'لا يوجد صنف بهذا الاسم — سيُضاف كصنف جديد' : 'لا توجد أصناف هنا بعد — اكتب اسم الصنف الجديد'}</div>`;
   AC.pop.querySelectorAll('.ac-item').forEach(el => el.onmousedown = e => { e.preventDefault(); acPick(+el.dataset.i); });
 }
 function acPick(i) {
@@ -907,10 +907,19 @@ function printOut(title, sub, html) {
   window.print();
 }
 
+/* ---------- مكتبة Excel — تُحمَّل في الخلفية، ولو لم تجهز بعد نحمّلها وقت الحاجة ---------- */
+let xlsxWait = null;
+function needXlsx(then) {
+  if (typeof XLSX !== 'undefined') return true;
+  toast('⏳ جارٍ تجهيز ملف Excel…');
+  xlsxWait = xlsxWait || new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
+  xlsxWait.then(() => then()).catch(() => { xlsxWait = null; toast('مكتبة Excel لم تُحمَّل — تأكد من الاتصال بالإنترنت', 'bad'); });
+  return false;
+}
 /* ---------- النسخة الاحتياطية (ملف Excel بعدة أوراق) ---------- */
 function downloadBackup() {
   if (!can('manage')) return toast('غير مصرح', 'bad');
-  if (typeof XLSX === 'undefined') return toast('مكتبة Excel لم تُحمَّل — تأكد من الاتصال بالإنترنت', 'bad');
+  if (!needXlsx(downloadBackup)) return;
   const fmtTs = ts => ts ? `${fmtDate(ts)} ${fmtTime(ts)}` : '';
   const whSheet = wh => [['اسم المنتج', 'الوحدة', 'الكمية الحالية', 'الحد الأدنى', 'تكلفة الوحدة', 'القيمة', 'الفئة'],
     ...itemsOf(wh).map(i => [i.name, i.unit, i.qty, i.min, i.cost, round(i.qty * i.cost), i.category || ''])];
@@ -978,7 +987,10 @@ function monthFlow(itemId, mk) {
 const stocktakesOf = wh => (db.stocktakes || []).filter(s => s.wh === wh).sort((a, b) => b.month.localeCompare(a.month));
 function stkRows(st) {
   const isCur = st.month === monthKey(Date.now());
-  return st.items.map(g => { const f = monthFlow(g.itemId, st.month); return { ...g, in: f.in, out: f.out, bal: round(g.qty + f.in - f.out, 3), isCur }; });
+  // حركات الشهر كلها مرة واحدة (بدل البحث في كل الحركات لكل صنف)
+  const a = monthStart(st.month), b = monthStart(nextMonth(st.month)), flow = new Map();
+  for (const m of db.movements) if (m.date >= a && m.date < b) { const f = flow.get(m.itemId) || { in: 0, out: 0 }; if (m.type === 'in') f.in += m.qty; else if (m.type === 'out') f.out += m.qty; flow.set(m.itemId, f); }
+  return st.items.map(g => { const f = flow.get(g.itemId) || { in: 0, out: 0 }; return { ...g, in: f.in, out: f.out, bal: round(g.qty + f.in - f.out, 3), isCur }; });
 }
 function stkTable(st, print = false) {
   const rows = stkRows(st); const isCur = st.month === monthKey(Date.now());
@@ -1007,7 +1019,7 @@ const stocktakeView = {
       </div>
       ${st ? `<div class="today-date-bar">📅 تاريخ الجرد: ${esc(arDate(fmtDate(st.date)))}</div>
         <div class="notice" style="margin-bottom:12px"><span>🔒 الجرد ثابت: كميات «جرد بداية الشهر» لا تنقص عند الصرف. الصرف والوارد يظهران في أعمدة منفصلة.${st.editedAt ? ` <b>(عُدِّل يدوياً بواسطة ${esc(userName(st.editedBy))} — ${esc(fmtDate(st.editedAt))})</b>` : ''}</span></div>
-        ${sumCards([[st.items.length, 'منتج في الجرد'], [fmtN(st.items.reduce((s, g) => s + monthFlow(g.itemId, st.month).out, 0), 2), 'إجمالي المصروف خلال الشهر']])}
+        ${sumCards([[st.items.length, 'منتج في الجرد'], [fmtN(stkRows(st).reduce((s, r) => s + r.out, 0), 2), 'إجمالي المصروف خلال الشهر']])}
         ${stkTable(st)}` : '<div class="empty">لا يوجد جرد بعد</div>'}
     </section>`;
   },
@@ -1054,6 +1066,7 @@ function writeXlsx(sheets, file) {
   XLSX.writeFile(wb, file); return true;
 }
 function downloadStocktakes(whs) {
+  if (!needXlsx(() => downloadStocktakes(whs))) return;
   ensureStocktakes();
   if (writeXlsx(stocktakeSheets(whs), `qatban_jard_${todayStr()}.xlsx`)) { audit('تحميل جرد بداية الشهر', 'Excel'); toast('✅ تم تنزيل ملف الجرد', 'ok'); }
 }
@@ -1619,7 +1632,79 @@ const secName = (wh, id) => sectionsOf(wh).find(s => s.id === id)?.name || 'بد
 const itemsOfSec = (wh, sec) => itemsOf(wh).filter(i => sec === '_none' ? !sectionsOf(wh).some(s => s.id === i.section) : i.section === sec);
 const secOptions = (wh, sel = '', none = 'بدون قسم') => `<option value="">${none}</option>${sectionsOf(wh).map(s => opt(s.id, s.name, sel)).join('')}`;
 
-let secV = { wh: 'badr', sec: '', q: '' };
+// إضافة أصناف من المخزن إلى القسم — اختيار فقط، والصنف يُضاف بوحدته وكميته وكل بياناته
+function addToSectionModal(wh, sec) {
+  const others = itemsOf(wh).filter(i => i.section !== sec);
+  if (!others.length) return toast('كل أصناف المخزن موجودة في هذا القسم', 'ok');
+  // ترتيب: أصناف بدون قسم أولاً، ثم حسب أقسامها
+  const groups = [['', 'أصناف بدون قسم'], ...sectionsOf(wh).filter(x => x.id !== sec).map(x => [x.id, 'من قسم: ' + x.name])]
+    .map(([id, label]) => [label, others.filter(i => id ? i.section === id : !sectionsOf(wh).some(x => x.id === i.section))]).filter(g => g[1].length);
+  openModal({
+    title: `➕ إضافة صنف إلى «${secName(wh, sec)}»`, submit: 'إضافة للقسم',
+    body: `<p class="help small muted" style="margin-top:0">اختر الأصناف من ${WAREHOUSES[wh]} (اضغط على الصنف لتحديده). تنتقل بكميتها ووحدتها كما هي.</p>
+      <div class="sec-add-bar"><select class="input" id="saGroup"><option value="">📋 كل الأصناف (${others.length})</option>${groups.map(([l, its], k) => opt(String(k), `${l} (${its.length})`, '')).join('')}</select><span class="badge b-ok" id="saCount">0 محدد</span></div>
+      <div class="sec-add-list" id="saList">${groups.map(([l, its], k) => `<div class="sa-group" data-g="${k}"><div class="sa-h">${esc(l)}</div>${its.map(i => `<label class="sa-row"><input type="checkbox" name="pick" value="${i.id}"><b>${esc(i.name)}</b><span class="sa-q num">${fmtN(i.qty)}</span><span class="sa-u">${esc(i.unit)}</span></label>`).join('')}</div>`).join('')}</div>`,
+    onMount() {
+      const count = () => { $('#saCount').textContent = `${$$('#saList input:checked').length} محدد`; };
+      $$('#saList input').forEach(c => c.onchange = count);
+      $('#saGroup').onchange = e => $$('#saList .sa-group').forEach(g => g.hidden = e.target.value !== '' && g.dataset.g !== e.target.value);
+    },
+    onSubmit(f, form) {
+      const ids = [...form.querySelectorAll('input[name=pick]:checked')].map(c => c.value);
+      if (!ids.length) { toast('اختر صنفاً واحداً على الأقل', 'bad'); return false; }
+      if (!(db.settings.sections && db.settings.sections[wh]) && isAdminUser()) saveSections(wh, sectionsOf(wh));
+      ids.forEach(id => { const it = itemById(id); if (it) it.section = sec; });
+      audit('إضافة أصناف لقسم', `${ids.length} صنف ← ${secName(wh, sec)} — ${WAREHOUSES[wh]}`, '', ids.length);
+      secV.q = ''; toast(`✅ تمت إضافة ${ids.length} صنف إلى «${secName(wh, sec)}»`, 'ok');
+    },
+  });
+}
+// حركة الأصناف في يوم معيّن: رصيد أول اليوم، الوارد، الصرف، المتبقي آخر اليوم
+function dayFlow(wh, day) {
+  const inDay = new Map(), after = new Map();
+  for (const t of db.movements) {
+    if ((t.warehouse || 'restaurant') !== wh) continue;
+    const d = dayOf(t), sgn = t.type === 'in' ? 1 : -1;
+    if (d === day) { const f = inDay.get(t.itemId) || { in: 0, out: 0 }; if (t.type === 'in') f.in += t.qty; else f.out += t.qty; inDay.set(t.itemId, f); }
+    else if (d > day) after.set(t.itemId, (after.get(t.itemId) || 0) + sgn * t.qty);
+  }
+  return it => { const f = inDay.get(it.id) || { in: 0, out: 0 }, end = round(it.qty - (after.get(it.id) || 0), 3);
+    return { in: round(f.in, 3), out: round(f.out, 3), end, start: round(end - f.in + f.out, 3) }; };
+}
+// حالة الصنف: نفد / اطلب (وصل لحد الطلب) / متوفر
+const needOf = (it, bal = it.qty) => bal <= 0 ? 'out' : (it.min > 0 && bal <= it.min) ? 'low' : '';
+const needBadge = (it, bal) => { const n = needOf(it, bal); return n === 'out' ? '<span class="badge b-bad">نفد — اطلب</span>' : n === 'low' ? '<span class="badge b-warn">⚠️ اطلب</span>' : '<span class="badge b-ok">متوفر</span>'; };
+// نص قائمة النواقص (للنسخ أو الإرسال للمدير)
+function shortageText(wh, secIds) {
+  const lines = [`📝 نواقص ${WAREHOUSES[wh]} — ${arDate(todayStr())}`];
+  let n = 0;
+  for (const sid of secIds) {
+    const its = itemsOfSec(wh, sid).filter(i => needOf(i)); if (!its.length) continue;
+    lines.push('', `🗂️ ${sid === '_none' ? 'بدون قسم' : secName(wh, sid)}:`);
+    its.forEach(i => { n++; lines.push(`- ${i.name}: المتبقي ${fmtN(i.qty)} ${i.unit}${i.min > 0 ? ` (حد الطلب ${fmtN(i.min)})` : ''}`); });
+  }
+  return n ? lines.join('\n') : '';
+}
+function shortageModal(wh, secIds, title) {
+  const txt = shortageText(wh, secIds);
+  if (!txt) return toast('✅ لا توجد نواقص — كل الأصناف فوق حد الطلب', 'ok');
+  const groups = secIds.map(sid => [sid, itemsOfSec(wh, sid).filter(i => needOf(i))]).filter(g => g[1].length);
+  openModal({
+    title, submit: '📋 نسخ القائمة',
+    body: `<p class="help small muted" style="margin-top:0">الأصناف التي نفدت أو وصلت لحد الطلب. انسخ القائمة وأرسلها للمدير.</p>
+      ${groups.map(([sid, its]) => `<div class="sh-sec"><div class="sa-h">🗂️ ${esc(sid === '_none' ? 'بدون قسم' : secName(wh, sid))} (${its.length})</div>
+        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>الصنف</th><th>المتبقي</th><th>الوحدة</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
+        ${its.map(i => `<tr><td><b>${esc(i.name)}</b></td><td class="num ${i.qty <= 0 ? 'stock-low' : 'stock-warn'}">${fmtN(i.qty)}</td><td>${esc(i.unit)}</td><td class="num">${i.min > 0 ? fmtN(i.min) : '—'}</td><td>${needBadge(i)}</td></tr>`).join('')}
+        </tbody></table></div></div>`).join('')}
+      <div class="sh-actions"><a class="btn btn-ghost btn-sm" id="shWa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">📲 إرسال واتساب</a><button type="button" class="btn btn-ghost btn-sm" id="shPrint">🖨️ طباعة</button></div>`,
+    onMount() { $('#shPrint').onclick = () => { $('#modal').close(); printOut(title, `${WAREHOUSES[wh]} — ${arDate(todayStr())}`, `<pre style="font-family:inherit;white-space:pre-wrap;font-size:15px">${esc(txt)}</pre>`); }; },
+    onSubmit() {
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => toast('✅ تم نسخ قائمة النواقص', 'ok'), () => toast('تعذّر النسخ — استخدم زر الطباعة أو الواتساب', 'bad'));
+      return false;
+    },
+  });
+}
+let secV = { wh: 'badr', sec: '', q: '', day: '' };
 const sectionsView = {
   html() {
     const admin = isAdminUser();
@@ -1629,43 +1714,55 @@ const sectionsView = {
     if (secV.sec && secV.sec !== '_none' && !secs.some(s => s.id === secV.sec)) secV.sec = '';
     const today = txOf(wh, todayStr()).filter(t => t.type === 'out');
     const card = (id, name, editable) => {
-      const its = itemsOfSec(wh, id), low = its.filter(i => i.qty <= 0 || i.qty < i.min).length;
+      const its = itemsOfSec(wh, id), low = its.filter(i => needOf(i)).length;
       const outs = today.filter(t => (t.section || itemById(t.itemId)?.section) === id).length;
       return `<div class="sec-card ${secV.sec === id ? 'on' : ''}" data-sec="${id}" role="button" tabindex="0">
         <div class="sec-top"><b>${esc(name)}</b>${editable ? `<button class="icon-btn sec-rename" data-ren="${id}" title="تعديل اسم القسم">${icon('edit')}</button>` : ''}</div>
         <div class="sec-n num">${its.length}</div><div class="sec-l">صنف</div>
-        <div class="sec-meta">${low ? `<span class="badge b-bad">${low} ناقص/نفد</span>` : '<span class="badge b-ok">كله متوفر</span>'}${outs ? ` <span class="badge b-warn">صرف اليوم: ${outs}</span>` : ''}</div>
+        <div class="sec-meta">${low ? `<span class="badge b-bad">⚠️ نواقص: ${low}</span>` : '<span class="badge b-ok">لا نواقص</span>'}${outs ? ` <span class="badge b-warn">صرف اليوم: ${outs}</span>` : ''}</div>
       </div>`;
     };
     let list = '';
     if (secV.sec) {
-      const its = itemsOfSec(wh, secV.sec).filter(i => !secV.q || acNorm(i.name).includes(acNorm(secV.q)));
+      const its = itemsOfSec(wh, secV.sec);
       const canOut = can('edit');
+      const day = secV.day && dayOk(secV.day) && secV.day <= todayStr() ? secV.day : todayStr(), isToday = day === todayStr();
+      const fl = dayFlow(wh, day), rows = its.map(i => ({ i, f: fl(i) }));
+      const outN = rows.filter(r => r.f.out > 0).length, lowN = its.filter(i => needOf(i)).length;
       list = `<section class="panel mt" id="secList">
         <h2><span>🗂️ ${esc(secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec))} — ${WAREHOUSES[wh]}</span><span class="actions">
+          ${canOut && secV.sec !== '_none' ? `<button class="btn btn-gold" id="secAdd">${icon('plus')} إضافة صنف للقسم</button>` : ''}
           ${canOut && its.length ? `<button class="btn btn-dark" id="secOut">${icon('out')} صرف من هذا القسم</button>` : ''}
+          ${its.length ? `<button class="btn ${lowN ? 'btn-danger' : 'btn-ghost'}" id="secShort">📝 النواقص (${lowN})</button>` : ''}
           <button class="btn btn-ghost" id="secPrint">🖨️ طباعة القسم</button></span></h2>
-        <div class="search" style="max-width:320px;margin-bottom:12px">${icon('search')}<input class="input" id="secQ" placeholder="بحث داخل القسم..." value="${esc(secV.q)}"></div>
+        ${its.length ? `<div class="sec-day no-print"><label>📅 اليوم</label><input class="input" type="date" id="secDay" value="${day}" max="${todayStr()}">${isToday ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="secToday">اليوم</button>'}
+          <span class="badge b-warn">صرف ${isToday ? 'اليوم' : 'هذا اليوم'}: ${outN} صنف</span>${lowN ? `<span class="badge b-bad">نواقص الآن: ${lowN}</span>` : '<span class="badge b-ok">لا نواقص</span>'}</div>` : ''}
+        ${its.length ? `<div class="sec-pick"><select class="input" id="secQ"><option value="">📋 اضغط هنا لاختيار صنف من القسم (${its.length} صنف)</option>${its.map(i => opt(i.id, `${i.name} — ${fmtN(i.qty)} ${i.unit}`, secV.q)).join('')}</select>${secV.q ? '<button type="button" class="btn btn-ghost btn-sm" id="secClear">عرض كل الأصناف</button>' : ''}</div>` : ''}
         ${admin ? `<div class="sec-move no-print"><label class="small"><input type="checkbox" id="secAll"> تحديد الكل</label>
           <span class="small muted">نقل المحدد إلى:</span><select class="input" id="secTo" style="max-width:220px">${secOptions(wh, '', 'اختر القسم...')}</select>
           <button class="btn btn-gold btn-sm" id="secMove">نقل</button></div>` : ''}
-        ${its.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الكمية</th><th>الوحدة</th><th>الحالة</th>${canOut ? '<th>صرف</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
-          ${its.map(i => `<tr>${admin ? `<td><input type="checkbox" class="sec-chk" value="${i.id}"></td>` : ''}<td><b>${esc(i.name)}</b></td><td class="${qtyCls(i)} num">${fmtN(i.qty)}</td><td>${esc(i.unit)}</td><td>${badgeStock(i)}</td>
+        ${its.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الوحدة</th><th>رصيد أول ${isToday ? 'اليوم' : 'اليوم المحدد'}</th><th>وارد</th><th>صرف ${isToday ? 'اليوم' : ''}</th><th>${isToday ? 'المتبقي الآن' : 'المتبقي آخر اليوم'}</th><th>حد الطلب</th><th>الحالة</th>${canOut ? '<th>صرف</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
+          ${rows.map(({ i, f }) => `<tr data-id="${i.id}" class="${needOf(i, f.end) ? 'need-row' : ''}">${admin ? `<td><input type="checkbox" class="sec-chk" value="${i.id}"></td>` : ''}<td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td>
+            <td class="num">${fmtN(f.start)}</td><td class="num stock-ok">${f.in ? '+' + fmtN(f.in) : '—'}</td><td class="num stock-low">${f.out ? '−' + fmtN(f.out) : '—'}</td>
+            <td class="num"><b class="${needOf(i, f.end) === 'out' ? 'stock-low' : needOf(i, f.end) ? 'stock-warn' : ''}">${fmtN(f.end)}</b></td>
+            <td>${canOut ? `<input class="input input-sm min-in" type="number" min="0" step="any" data-min="${i.id}" value="${i.min || ''}" placeholder="حدد" title="لما يوصل المتبقي لهذا الرقم يظهر «اطلب»">` : `<span class="num">${i.min > 0 ? fmtN(i.min) : '—'}</span>`}</td>
+            <td>${needBadge(i, f.end)}</td>
             ${canOut ? `<td><button class="btn btn-ghost btn-sm" data-sout="${i.id}">${icon('out')} صرف</button></td>` : ''}
             ${admin ? `<td><select class="input input-sm" data-smove="${i.id}">${secOptions(wh, i.section)}</select></td>` : ''}</tr>`).join('')}
-        </tbody></table></div>` : `<div class="empty">${secV.q ? 'لا يوجد صنف بهذا الاسم في القسم' : 'لا توجد أصناف في هذا القسم بعد'}${admin && secV.sec !== '_none' ? ' — انقل أصنافاً إليه من الأقسام الأخرى أو من «بدون قسم»' : ''}</div>`}
+        </tbody></table></div><div class="empty" id="secNone" hidden>لا يوجد صنف بهذا الاسم في القسم</div>` : `<div class="empty">${'لا توجد أصناف في هذا القسم بعد'}${admin && secV.sec !== '_none' ? ' — انقل أصنافاً إليه من الأقسام الأخرى أو من «بدون قسم»' : ''}</div>`}
       </section>`;
     }
     return `<section class="panel">
-      <h2><span>🗂️ أقسام الأصناف — ${WAREHOUSES[wh]}</span></h2>
+      <h2><span>🗂️ أقسام الأصناف — ${WAREHOUSES[wh]}</span><span class="actions"><button class="btn btn-ghost" id="allShort">📝 نواقص كل الأقسام</button></span></h2>
       ${isStorekeeper() ? '' : `<div class="seg-tabs no-print">${WH_KEYS.map(w => `<button class="seg ${w === wh ? 'on' : ''}" data-swh="${w}">أقسام ${WAREHOUSES[w].replace('مخزن ', '')}</button>`).join('')}</div>`}
-      <p class="hint">اضغط على أي قسم لعرض أصنافه والصرف منه. الصرف من القسم ينقص من ${WAREHOUSES[wh]} مباشرة.${admin ? ' ✏️ لتغيير اسم القسم اضغط القلم.' : ''}</p>
+      <p class="hint">اضغط على أي قسم لترى أصنافه: رصيد أول اليوم، وكم انصرف اليوم، وكم المتبقي. أي صرف من ${WAREHOUSES[wh]} (من أي صفحة) ينحسب على قسم الصنف تلقائياً. حدّد «حد الطلب» لكل صنف ليظهر «اطلب» لما يقرب يخلص.${admin ? ' ✏️ لتغيير اسم القسم اضغط القلم.' : ''}</p>
       <div class="sec-grid">${secs.map(s => card(s.id, s.name, admin)).join('')}${none.length ? card('_none', 'بدون قسم', false) : ''}</div>
     </section>${list}`;
   },
   bind() {
     const wh = isStorekeeper() ? myWarehouse() : (secV.wh || 'badr');
-    $$('[data-swh]').forEach(b => b.onclick = () => { secV = { wh: b.dataset.swh, sec: '', q: '' }; render(); });
+    $$('[data-swh]').forEach(b => b.onclick = () => { secV = { wh: b.dataset.swh, sec: '', q: '', day: '' }; render(); });
+    $('#allShort').onclick = () => shortageModal(wh, [...sectionsOf(wh).map(x => x.id), '_none'], `📝 نواقص كل الأقسام — ${WAREHOUSES[wh]}`);
     $$('.sec-card').forEach(c => {
       const open = () => { secV.sec = secV.sec === c.dataset.sec ? '' : c.dataset.sec; secV.q = ''; render(); setTimeout(() => $('#secList')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); };
       c.onclick = e => { if (!e.target.closest('.sec-rename')) open(); };
@@ -1686,10 +1783,39 @@ const sectionsView = {
       });
     });
     if (!$('#secList')) return;
-    $('#secQ').oninput = e => { secV.q = e.target.value; const p = e.target.selectionStart; render(); const q = $('#secQ'); q.focus(); q.setSelectionRange(p, p); };
+    // البحث داخل القسم: يُخفي الصفوف غير المطابقة بدون إعادة رسم (حتى تبقى القائمة مفتوحة)
+    // اختيار صنف من القائمة: يظهر هذا الصنف فقط (بدون كتابة)
+    if (secV.q && !itemsOfSec(wh, secV.sec).some(i => i.id === secV.q)) secV.q = '';
+    const filterRows = () => {
+      let n = 0;
+      $$('#secList tbody tr').forEach(tr => { const show = !secV.q || tr.dataset.id === secV.q; tr.hidden = !show; if (show) n++; else { const c = tr.querySelector('.sec-chk'); if (c) c.checked = false; } });
+      if ($('#secNone')) $('#secNone').hidden = n > 0;
+      if ($('#secAll')) $('#secAll').checked = false;
+    };
+    $('#secQ') && ($('#secQ').onchange = e => { secV.q = e.target.value; render(); });
+    $('#secClear') && ($('#secClear').onclick = () => { secV.q = ''; render(); });
+    filterRows();
+    $('#secAdd') && ($('#secAdd').onclick = () => addToSectionModal(wh, secV.sec));
+    $('#secShort') && ($('#secShort').onclick = () => shortageModal(wh, [secV.sec], `📝 نواقص قسم ${secV.sec === '_none' ? 'بدون قسم' : secName(wh, secV.sec)}`));
+    const dIn = $('#secDay');
+    if (dIn) { const apply = () => { const v = dIn.value; if (!v || (dayOk(v) && v <= todayStr())) { secV.day = v; render(); } else if (dayOk(v)) toast('لا يمكن اختيار يوم في المستقبل', 'bad'); }; dIn.onchange = apply; }
+    $('#secToday') && ($('#secToday').onclick = () => { secV.day = ''; render(); });
+    // حد الطلب: لما يوصل المتبقي له يظهر «اطلب»
+    $$('[data-min]').forEach(inp => inp.onchange = () => {
+      const it = itemById(inp.dataset.min); if (!it) return;
+      const v = inp.value === '' ? 0 : num(inp.value); if (v < 0) { inp.value = it.min || ''; return toast('أدخل رقماً صحيحاً', 'bad'); }
+      if (v === it.min) return;
+      const old = it.min; it.min = v; audit('تعديل حد الطلب', `${it.name} — ${WAREHOUSES[wh]}`, old, v); save(); render();
+      toast(v ? `✅ حد الطلب لـ ${it.name}: ${fmtN(v)} ${it.unit}` : `تم إلغاء حد الطلب لـ ${it.name}`, 'ok');
+    });
     $('#secOut') && ($('#secOut').onclick = () => outModal(wh, '', secV.sec));
     $$('[data-sout]').forEach(b => b.onclick = () => outModal(wh, b.dataset.sout, secV.sec));
-    $('#secPrint').onclick = () => printOut(`🗂️ ${secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec)}`, `${WAREHOUSES[wh]} — ${arDate(todayStr())}`, itemsTable(itemsOfSec(wh, secV.sec), false, true));
+    $('#secPrint').onclick = () => {
+      const day = secV.day && dayOk(secV.day) ? secV.day : todayStr(), fl = dayFlow(wh, day);
+      printOut(`🗂️ ${secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec)}`, `${WAREHOUSES[wh]} — ${arDate(day)}`, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>الصنف</th><th>الوحدة</th><th>رصيد أول اليوم</th><th>وارد</th><th>صرف</th><th>المتبقي</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
+        ${itemsOfSec(wh, secV.sec).map(i => { const f = fl(i); return `<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td><td class="num">${fmtN(f.start)}</td><td class="num">${f.in ? fmtN(f.in) : '—'}</td><td class="num">${f.out ? fmtN(f.out) : '—'}</td><td class="num"><b>${fmtN(f.end)}</b></td><td class="num">${i.min > 0 ? fmtN(i.min) : '—'}</td><td>${needBadge(i, f.end)}</td></tr>`; }).join('')}
+      </tbody></table></div>`);
+    };
     // نقل الأصناف بين الأقسام (للمدير)
     const ensureSaved = () => { if (!(db.settings.sections && db.settings.sections[wh])) saveSections(wh, sectionsOf(wh)); };
     const move = (ids, to) => {
@@ -1699,7 +1825,7 @@ const sectionsView = {
       render();
     };
     $$('[data-smove]').forEach(s => s.onchange = () => move([s.dataset.smove], s.value));
-    $('#secAll') && ($('#secAll').onchange = e => $$('.sec-chk').forEach(c => c.checked = e.target.checked));
+    $('#secAll') && ($('#secAll').onchange = e => $$('.sec-chk').forEach(c => c.checked = e.target.checked && !c.closest('tr').hidden));
     $('#secMove') && ($('#secMove').onclick = () => {
       const ids = $$('.sec-chk').filter(c => c.checked).map(c => c.value), to = $('#secTo').value;
       if (!ids.length) return toast('حدّد الأصناف أولاً', 'bad');

@@ -37,7 +37,14 @@ function cloudEmptyDb() {
 function cloudCacheSettings() { try { const { logo, ...s } = db.settings; localStorage.setItem(CLOUD_SETTINGS_KEY, JSON.stringify(s.name ? { ...s, logo: (logo || '').length < 150e3 ? logo : '' } : s)); } catch (e) { } }
 
 /* ---------- الحفظ: مقارنة البيانات بآخر نسخة من الخادم وإرسال المتغيّر فقط ---------- */
+let cloudSaveQueued = false;
 function cloudSave() {
+  if (!cloudState.ready || !sb || cloudSaveQueued) return;
+  cloudSaveQueued = true;
+  Promise.resolve().then(cloudSaveNow);
+}
+function cloudSaveNow() {
+  cloudSaveQueued = false;
   if (!cloudState.ready || !sb) return;
   cloudCacheSettings();
   const ops = [], seen = new Set(), snap = cloudState.snap;
@@ -61,41 +68,47 @@ function cloudSave() {
 function cloudRun(ops) {
   cloudState.pending++; cloudSyncPill();
   cloudState.queue = cloudState.queue.then(async () => {
-    for (const op of ops) {
-      const { data, error } = op.type === 'save'
-        ? await sb.rpc('save_record', { p_col: op.col, p_id: op.id, p_data: op.data, p_qty_delta: op.delta })
-        : await sb.rpc('delete_record', { p_col: op.col, p_id: op.id });
-      if (error) throw error;
-      if (op.type === 'save' && data) cloudApply(op.col, op.id, data, false);
+    // كل سجل مستقل عن الآخر، فنرسلها معاً (دفعات من 8) — أسرع بكثير من إرسالها واحداً واحداً
+    let firstErr = null;
+    for (let i = 0; i < ops.length; i += 8) {
+      await Promise.all(ops.slice(i, i + 8).map(async op => {
+        const { data, error } = op.type === 'save'
+          ? await sb.rpc('save_record', { p_col: op.col, p_id: op.id, p_data: op.data, p_qty_delta: op.delta })
+          : await sb.rpc('delete_record', { p_col: op.col, p_id: op.id });
+        if (error) { firstErr = firstErr || error; return; }
+        if (op.type === 'save' && data) cloudApply(op.col, op.id, data, false);
+      }));
     }
+    if (firstErr) throw firstErr;
   }).catch(async err => {
     console.error('cloud save', err);
     toast('⚠️ لم يُحفظ التغيير: ' + cloudMsg(err), 'bad');
     try { await cloudReload(); } catch (e) { cloudState.offline = true; }
   }).finally(() => { cloudState.pending--; cloudSyncPill(); });
 }
-async function cloudFlush() { try { await cloudState.queue; } catch (e) { } }
+async function cloudFlush() { if (cloudSaveQueued) cloudSaveNow(); try { await cloudState.queue; } catch (e) { } }
 
 // تطبيق نسخة الخادم على البيانات المحلية (بعد الحفظ أو من التحديث الفوري)
 function cloudApply(col, id, data, remote) {
   const k = col + '/' + id, s = stableStr(data);
-  if (cloudState.snap.get(k) === s && !remote) return;
+  if (cloudState.snap.get(k) === s && !remote) return false;
   const changed = cloudState.snap.get(k) !== s;
   cloudState.snap.set(k, s);
   if (col === 'settings') {
-    if (stableStr(db.settings) !== s) { db.settings = data; cloudCacheSettings(); cloudLater(); }
-    return;
+    if (stableStr(db.settings) !== s) { db.settings = data; cloudCacheSettings(); cloudLater(); return true; }
+    return false;
   }
-  const arr = db[col]; if (!arr) return;
+  const arr = db[col]; if (!arr) return false;
   const rec = arr.find(r => String(r.id) === String(id));
   if (rec) {
-    if (stableStr(rec) === s) return;
+    if (stableStr(rec) === s) return false;
     Object.keys(rec).forEach(key => { if (!(key in data)) delete rec[key]; });
     Object.assign(rec, data);
   } else if (remote && changed) {
     if (col === 'audit') arr.unshift(data); else arr.push(data);
-  } else return;
+  } else return false;
   cloudLater();
+  return true;
 }
 function cloudRemove(col, id) {
   const k = col + '/' + id;
@@ -123,14 +136,23 @@ function cloudSyncPill() {
 
 /* ---------- تحميل كل البيانات من الخادم ---------- */
 async function cloudFetchAll() {
-  const rows = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await sb.from('records').select('collection,id,data').order('collection').order('id').range(from, from + 999);
-    if (error) throw error;
-    rows.push(...data);
-    if (data.length < 1000) break;
+  const page = from => sb.from('records').select('collection,id,data', from ? undefined : { count: 'exact' }).order('collection').order('id').range(from, from + 999);
+  const first = await page(0);
+  if (first.error) throw first.error;
+  const rows = [...first.data];
+  if (first.data.length < 1000) return rows;
+  // باقي الصفحات تُطلب معاً (أسرع بكثير عندما تكبر الحركات وسجل النشاطات)
+  const total = first.count || 0, froms = [];
+  for (let f = 1000; f < total + 1000; f += 1000) froms.push(f);
+  const res = await Promise.all(froms.map(page));
+  for (const r of res) { if (r.error) throw r.error; rows.push(...r.data); }
+  // احتياط: لو زادت السجلات أثناء التحميل نكمل الباقي
+  let more = res.length && res[res.length - 1].data.length === 1000;
+  for (let f = 1000 + froms.length * 1000; more; f += 1000) {
+    const r = await page(f); if (r.error) throw r.error; rows.push(...r.data); more = r.data.length === 1000;
   }
-  return rows;
+  const seen = new Set();
+  return rows.filter(r => { const k = r.collection + '/' + r.id; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 async function cloudReload() {
   const rows = await cloudFetchAll();
@@ -185,10 +207,9 @@ async function cloudBoot() {
 async function cloudAfterAuth() {
   cloudState.booting = true; cloudBootWatchdog(); render();
   try {
-    const { data: { user } } = await sb.auth.getUser();
-    if (!user) throw new Error('انتهت الجلسة — سجّل الدخول من جديد');
     cloudState.ready = false;
-    await cloudReload();
+    const [{ data: { user } }] = await Promise.all([sb.auth.getUser(), cloudReload()]);
+    if (!user) throw new Error('انتهت الجلسة — سجّل الدخول من جديد');
     const u = db.users.find(x => x.id === user.id);
     if (!u || !u.active) { await sb.auth.signOut(); db = cloudEmptyDb(); cloudState.booting = false; render(); toast(u ? 'هذا الحساب معطّل — تواصل مع مالك النظام' : 'الحساب غير موجود في النظام', 'bad'); return false; }
     session = { uid: u.id }; try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (e) { }
@@ -233,12 +254,10 @@ function cloudSubscribe() {
   if (cloudState.channel) sb.removeChannel(cloudState.channel);
   cloudState.channel = sb.channel('qatban-records')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'records' }, p => {
-      cloudRtTick();
-      if (p.eventType === 'DELETE') { const o = p.old || {}; if (o.collection) cloudRemove(o.collection, o.id); }
+      if (p.eventType === 'DELETE') { const o = p.old || {}; if (o.collection && cloudState.snap.has(o.collection + '/' + o.id)) { cloudRtTick(); cloudRemove(o.collection, o.id); } }
       else if (p.new && p.new.collection) {
         const r = p.new;
-        if (r.collection === 'settings') cloudApply('settings', r.id, r.data, true);
-        else cloudApply(r.collection, r.id, r.data, true);
+        if (cloudApply(r.collection, r.id, r.data, true)) cloudRtTick();
       }
     })
     .subscribe(status => {
