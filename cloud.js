@@ -346,9 +346,11 @@ function cloudImportLocal() {
 function cloudResetView() {
   return `<div class="auth"><form class="auth-card" id="resetForm" autocomplete="off">
     <div class="brand"><div class="logo">${logoSVG()}</div><h1>نسيت كلمة المرور؟</h1></div>
-    <div class="notice" style="margin-bottom:14px"><span>📧 <b>المالك:</b> اكتب اسم المستخدم، وسيصلك رابط تغيير كلمة المرور على إيميل الاسترجاع المسجّل في الإعدادات.<br><br>
-      • <b>العامل أو المدير:</b> اطلب من مالك النظام تغيير كلمة مرورك من «المستخدمون ← كلمة المرور».</span></div>
-    <label>اسم المستخدم</label><input class="input num" name="username" required dir="ltr" autocomplete="username" placeholder="owner">
+    <div class="notice" style="margin-bottom:14px"><span>📧 <b>هذه الخدمة لحساب المالك فقط.</b><br>
+      اكتب <b>اسم المستخدم</b> الذي تدخل به (وليس الإيميل)، وسيصلك رابط تغيير كلمة المرور على <b>إيميل الاسترجاع</b> المسجّل في «الإعدادات».<br>
+      📥 افحص «البريد الوارد» وأيضاً «الرسائل غير المرغوب فيها (Spam)».<br><br>
+      • <b>المدير أو أمين المخزن:</b> اطلب من المالك تغيير كلمة مرورك من «المستخدمون ← كلمة المرور».</span></div>
+    <label>اسم المستخدم <span class="muted small">(نفس اسم الدخول — ليس الإيميل)</span></label><input class="input num" name="username" required dir="ltr" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="اسم المستخدم">
     <button class="btn btn-gold btn-block" type="submit">إرسال رابط التغيير على الإيميل</button>
     <a class="btn btn-ghost btn-block" href="#/login" style="margin-top:8px">العودة لتسجيل الدخول</a></form></div>`;
 }
@@ -356,12 +358,15 @@ function bindCloudReset() {
   $('#resetForm').onsubmit = async e => {
     e.preventDefault();
     const btn = e.target.querySelector('[type=submit]'), label = btn.textContent;
+    const un = e.target.username.value.trim();
+    if (un.includes('@')) return toast('اكتب اسم المستخدم الذي تدخل به (مثل ما تكتبه في صفحة الدخول)، وليس الإيميل — الرابط يُرسل للإيميل تلقائياً', 'bad');
+    if (!/^[A-Za-z0-9_.]{3,32}$/.test(un)) return toast('اسم المستخدم أحرف إنجليزية وأرقام فقط — تأكد أن لوحة المفاتيح على الإنجليزي', 'bad');
     btn.disabled = true; btn.textContent = '⏳ جارٍ الإرسال…';
     try {
-      const { data, error } = await sb.functions.invoke('password-reset', { body: { username: e.target.username.value.trim() } });
-      if (error) throw error;
+      const { data, error } = await sb.functions.invoke('password-reset', { body: { username: un } });
+      if (error) { let m = ''; try { m = (await error.context.json()).error; } catch (x) { } throw new Error(m || cloudMsg(error)); }
       if (data && data.error) throw new Error(data.error);
-      toast((data && data.message) || 'تم الإرسال — افحص بريدك', 'ok');
+      toast(((data && data.message) || 'تم الإرسال') + ' — افحص البريد الوارد والرسائل غير المرغوب فيها (Spam). لا يمكن طلب رابط جديد قبل دقيقتين.', 'ok');
       e.target.reset();
     } catch (err) { console.error(err); toast('تعذّر الإرسال: ' + cloudMsg(err), 'bad'); }
     btn.disabled = false; btn.textContent = label;
