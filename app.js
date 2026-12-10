@@ -326,9 +326,11 @@ function render() {
   const V = p.wh ? WH_VIEWS[p.kind] : VIEWS[p.kind];
   if (!V) return;
   const n = nav.find(x => x.id === r) || nav[0];
+  const keepY = render.lastRoute === r ? window.scrollY : null; render.lastRoute = r;
   app.innerHTML = shell(n, V.html(p.wh));
   V.bind?.(p.wh);
   bindShell();
+  if (keepY) window.scrollTo(0, keepY);
 }
 
 function shell(n, inner) {
@@ -1741,12 +1743,12 @@ const sectionsView = {
         ${admin ? `<div class="sec-move no-print"><label class="small"><input type="checkbox" id="secAll"> تحديد الكل</label>
           <span class="small muted">نقل المحدد إلى:</span><select class="input" id="secTo" style="max-width:220px">${secOptions(wh, '', 'اختر القسم...')}</select>
           <button class="btn btn-gold btn-sm" id="secMove">نقل</button></div>` : ''}
-        ${its.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الوحدة</th><th>رصيد أول ${isToday ? 'اليوم' : 'اليوم المحدد'}</th><th>وارد</th><th>صرف ${isToday ? 'اليوم' : ''}</th><th>${isToday ? 'المتبقي الآن' : 'المتبقي آخر اليوم'}</th><th>حد الطلب</th><th>الحالة</th>${canOut ? '<th>صرف</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
+        ${its.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الوحدة</th><th>رصيد أول ${isToday ? 'اليوم' : 'اليوم المحدد'}</th><th>وارد</th><th>صرف ${isToday ? 'اليوم' : ''}</th><th>${isToday ? 'المتبقي الآن' : 'المتبقي آخر اليوم'}</th><th>حد الطلب</th><th>الحالة</th>${canOut ? '<th>حفظ</th><th>صرف</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
           ${rows.map(({ i, f }) => `<tr data-id="${i.id}" class="${needOf(i, f.end) ? 'need-row' : ''}">${admin ? `<td><input type="checkbox" class="sec-chk" value="${i.id}"></td>` : ''}<td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td>
             <td class="num">${fmtN(f.start)}</td><td class="num stock-ok">${f.in ? '+' + fmtN(f.in) : '—'}</td><td class="num stock-low">${f.out ? '−' + fmtN(f.out) : '—'}</td>
             <td class="num"><b class="${needOf(i, f.end) === 'out' ? 'stock-low' : needOf(i, f.end) ? 'stock-warn' : ''}">${fmtN(f.end)}</b></td>
             <td>${canOut ? `<input class="input input-sm min-in" type="number" min="0" step="any" data-min="${i.id}" value="${i.min || ''}" placeholder="حدد" title="لما يوصل المتبقي لهذا الرقم يظهر «اطلب»">` : `<span class="num">${i.min > 0 ? fmtN(i.min) : '—'}</span>`}</td>
-            <td>${needBadge(i, f.end)}</td>
+            <td class="need-cell">${needBadge(i, f.end)}</td>${canOut ? `<td><button type="button" class="btn btn-ghost btn-sm min-save" data-msave="${i.id}" disabled>💾 حفظ</button></td>` : ''}
             ${canOut ? `<td><button class="btn btn-ghost btn-sm" data-sout="${i.id}">${icon('out')} صرف</button></td>` : ''}
             ${admin ? `<td><select class="input input-sm" data-smove="${i.id}">${secOptions(wh, i.section)}</select></td>` : ''}</tr>`).join('')}
         </tbody></table></div><div class="empty" id="secNone" hidden>لا يوجد صنف بهذا الاسم في القسم</div>` : `<div class="empty">${'لا توجد أصناف في هذا القسم بعد'}${admin && secV.sec !== '_none' ? ' — انقل أصنافاً إليه من الأقسام الأخرى أو من «بدون قسم»' : ''}</div>`}
@@ -1801,12 +1803,27 @@ const sectionsView = {
     if (dIn) { const apply = () => { const v = dIn.value; if (!v || (dayOk(v) && v <= todayStr())) { secV.day = v; render(); } else if (dayOk(v)) toast('لا يمكن اختيار يوم في المستقبل', 'bad'); }; dIn.onchange = apply; }
     $('#secToday') && ($('#secToday').onclick = () => { secV.day = ''; render(); });
     // حد الطلب: لما يوصل المتبقي له يظهر «اطلب»
-    $$('[data-min]').forEach(inp => inp.onchange = () => {
-      const it = itemById(inp.dataset.min); if (!it) return;
-      const v = inp.value === '' ? 0 : num(inp.value); if (v < 0) { inp.value = it.min || ''; return toast('أدخل رقماً صحيحاً', 'bad'); }
-      if (v === it.min) return;
-      const old = it.min; it.min = v; audit('تعديل حد الطلب', `${it.name} — ${WAREHOUSES[wh]}`, old, v); save(); render();
-      toast(v ? `✅ حد الطلب لـ ${it.name}: ${fmtN(v)} ${it.unit}` : `تم إلغاء حد الطلب لـ ${it.name}`, 'ok');
+    // حد الطلب: تكتب الرقم ثم تضغط «حفظ» (أو Enter) — الصفحة تبقى مكانها
+    const minBtn = id => $(`[data-msave="${id}"]`);
+    $$('[data-min]').forEach(inp => {
+      const mark = () => { const it = itemById(inp.dataset.min), b = minBtn(inp.dataset.min); if (!it || !b) return; const v = inp.value === '' ? 0 : num(inp.value);
+        const dirty = v !== (it.min || 0); b.disabled = !dirty; b.classList.toggle('btn-gold', dirty); b.classList.toggle('btn-ghost', !dirty); };
+      inp.oninput = mark;
+      inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); minBtn(inp.dataset.min)?.click(); } };
+    });
+    $$('[data-msave]').forEach(b => b.onclick = () => {
+      const it = itemById(b.dataset.msave), inp = $(`[data-min="${b.dataset.msave}"]`); if (!it || !inp) return;
+      const v = inp.value === '' ? 0 : num(inp.value);
+      if (!(v >= 0)) { inp.value = it.min || ''; return toast('أدخل رقماً صحيحاً', 'bad'); }
+      if (v === (it.min || 0)) return;
+      const old = it.min; it.min = v; audit('تعديل حد الطلب', `${it.name} — ${WAREHOUSES[wh]}`, old, v); save();
+      // تحديث الصف في مكانه فقط
+      const tr = b.closest('tr'), bal = dayFlow(wh, secV.day && dayOk(secV.day) ? secV.day : todayStr())(it).end;
+      tr.classList.toggle('need-row', !!needOf(it, bal)); tr.querySelector('.need-cell').innerHTML = needBadge(it, bal);
+      b.disabled = true; b.classList.remove('btn-gold'); b.classList.add('btn-ghost'); b.textContent = '✅ تم';
+      setTimeout(() => { if (b.isConnected) b.textContent = '💾 حفظ'; }, 1500);
+      const lowN = itemsOfSec(wh, secV.sec).filter(i => needOf(i)).length, sb = $('#secShort'); if (sb) { sb.textContent = `📝 النواقص (${lowN})`; sb.className = `btn ${lowN ? 'btn-danger' : 'btn-ghost'}`; }
+      toast(v ? `✅ تم حفظ حد الطلب لـ ${it.name}: ${fmtN(v)} ${it.unit}` : `تم إلغاء حد الطلب لـ ${it.name}`, 'ok');
     });
     $('#secOut') && ($('#secOut').onclick = () => outModal(wh, '', secV.sec));
     $$('[data-sout]').forEach(b => b.onclick = () => outModal(wh, b.dataset.sout, secV.sec));

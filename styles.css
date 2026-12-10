@@ -393,3 +393,5 @@ dialog.modal::backdrop{background:rgba(20,18,12,.55)}
 tr.need-row td{background:#FFF6F2}
 .sh-sec{margin-bottom:12px}
 .sh-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.min-save{white-space:nowrap}
+.min-save:disabled{opacity:.45;cursor:default}
