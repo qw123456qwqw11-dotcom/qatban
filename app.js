@@ -175,6 +175,8 @@ const isOwner = () => me()?.role === 'owner';
 const isStorekeeper = () => me()?.role === 'storekeeper';
 const canReceive = () => can('edit') && !isStorekeeper();
 const canSeeCost = () => !isStorekeeper();
+// مسح الباركود: للمالك والمدير والموظف (أمين المخزن) فقط
+const canScan = () => ["owner", "admin", "storekeeper"].includes(me()?.role);
 const userName = id => db.users.find(u => u.id === id)?.name || '—';
 const itemById = id => db.items.find(i => i.id === id);
 
@@ -287,6 +289,7 @@ function navFor() {
       { id: `today-${w}`, label: 'ملخص اليوم', icon: 'dash' },
       { id: 'history', label: 'السجل السابق', icon: 'log' },
       { id: 'stocktake', label: 'جرد بداية الشهر', icon: 'recipe' },
+      { id: 'labels', label: 'طباعة الباركود', icon: 'recipe' },
     ];
   }
   const list = [];
@@ -297,6 +300,7 @@ function navFor() {
     WH_KEYS.forEach(w => list.push({ id: `today-${w}`, label: `ملخص ${WAREHOUSES[w].replace('مخزن ', '')} اليوم`, icon: 'in' }));
     list.push({ id: 'history', label: 'السجل السابق', icon: 'log' });
     list.push({ id: 'stocktake', label: 'جرد بداية الشهر', icon: 'recipe' });
+    list.push({ id: 'labels', label: 'طباعة الباركود', icon: 'recipe' });
   }
   if (can('manage')) list.push({ id: 'users', label: 'المستخدمون', icon: 'users' });
   if (can('view')) list.push({ id: 'recipes', label: 'بطاقات الأصناف', icon: 'recipe' });
@@ -351,6 +355,7 @@ function shell(n, inner) {
     <nav class="tabs no-print" id="tabs">${nav.map(x => `<a href="#/${x.id}" class="tab ${x.id === n.id ? 'active' : ''}">${x.label}</a>`).join('')}</nav>
     <div class="content">${inner}</div>
     <div id="printArea" class="print-area"></div>
+    ${canScan() ? `<button type="button" class="scan-fab no-print" id="scanBtn" title="امسح باركود صنف بالكاميرا">📷 <span>امسح باركود</span></button>` : ''}
   </div>`;
 }
 /* ---------- تحديث النظام: يحفظ كل شيء ثم يجلب آخر نسخة من البرنامج والبيانات ---------- */
@@ -383,6 +388,7 @@ async function updateApp(btn) {
 })();
 function bindShell() {
   $('#appUpdate').onclick = e => updateApp(e.currentTarget);
+  if ($('#scanBtn')) $('#scanBtn').onclick = () => typeof openScanner === 'function' ? openScanner() : toast('حدّث الصفحة', 'bad');
   $('#logout').onclick = () => { if (CLOUD) return cloudLogout(); audit('تسجيل خروج', me().name); session = null; try { sessionStorage.removeItem(SESSION_KEY); } catch (e) { } location.hash = '#/login'; render(); };
   if (CLOUD) cloudSyncPill();
   const a = $('#tabs .tab.active'); if (a) a.scrollIntoView({ block: 'nearest', inline: 'center' });
@@ -1852,5 +1858,5 @@ const sectionsView = {
   },
 };
 
-const VIEWS = { sections: sectionsView, dashboard: dash, history: historyView, stocktake: stocktakeView, recipes, suppliers, users, permissions: perms, audit: auditView, settings };
+const VIEWS = { sections: sectionsView, labels: labelsView, dashboard: dash, history: historyView, stocktake: stocktakeView, recipes, suppliers, users, permissions: perms, audit: auditView, settings };
 CLOUD ? cloudBoot() : render();

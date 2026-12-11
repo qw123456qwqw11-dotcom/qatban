@@ -395,3 +395,54 @@ tr.need-row td{background:#FFF6F2}
 .sh-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .min-save{white-space:nowrap}
 .min-save:disabled{opacity:.45;cursor:default}
+
+/* =========================================================
+   الباركود: زر المسح + شاشة الكاميرا + طباعة الليبلات
+   ========================================================= */
+.scan-fab{position:fixed;left:16px;bottom:18px;z-index:60;display:flex;align-items:center;gap:6px;background:var(--gold);color:#1B1A17;border:0;border-radius:999px;padding:13px 20px;font:inherit;font-weight:800;font-size:15px;box-shadow:0 6px 20px rgba(0,0,0,.28);cursor:pointer}
+.scan-fab:active{transform:scale(.96)}
+html.scan-open,html.scan-open body{overflow:hidden}
+#scanner{position:fixed;inset:0;z-index:90;background:#0d0c0a;color:#F3EAD0;display:flex;flex-direction:column}
+#scanner .sc-top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;font-size:17px;border-bottom:2px solid var(--gold)}
+#scanner .sc-x{background:#2a2620;color:#fff;border:0;border-radius:50%;width:40px;height:40px;font-size:18px;cursor:pointer}
+#scanner .sc-cam{position:relative;flex:1;min-height:0;overflow:hidden;background:#000}
+#scanner video{width:100%;height:100%;object-fit:cover}
+#scanner .sc-frame{position:absolute;left:8%;right:8%;top:30%;bottom:30%;border:3px solid var(--gold);border-radius:14px;box-shadow:0 0 0 2000px rgba(0,0,0,.45)}
+#scanner .sc-frame i{position:absolute;left:4%;right:4%;top:50%;height:2px;background:#ff4b3e;box-shadow:0 0 8px #ff4b3e;animation:scLine 1.6s ease-in-out infinite alternate}
+@keyframes scLine{from{top:12%}to{top:88%}}
+#scanner .sc-status{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-weight:700;padding:0 16px;text-shadow:0 1px 4px #000}
+#scanner .sc-status.bad{color:#ffb4a8}
+#scanner .sc-tools{display:flex;gap:8px;justify-content:center;padding:10px;flex-wrap:wrap}
+#scanner .sc-tools .btn{color:#F3EAD0;border-color:#5a5345}
+#scanner .sc-card{position:absolute;left:0;right:0;bottom:0;background:var(--card,#fff);color:var(--text,#24211b);border-radius:20px 20px 0 0;padding:18px 18px 22px;box-shadow:0 -8px 30px rgba(0,0,0,.4);max-height:75vh;overflow:auto}
+#scanner .sc-name{font-size:21px;font-weight:800;margin-bottom:6px}
+#scanner .sc-meta{display:flex;gap:12px;flex-wrap:wrap;color:var(--muted,#7a7363);font-size:14px;margin-bottom:10px}
+#scanner .sc-qty{font-size:16px;margin-bottom:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#scanner .sc-qty b{font-size:30px;color:var(--gold-d,#9a7a12)}
+#scanner .sc-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#scanner .sc-acts .btn{flex:1;min-width:130px;justify-content:center;padding:13px}
+#scanner .sc-unknown p{margin:8px 0}
+
+.lb-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0}
+.lb-adj{display:flex;gap:8px;flex-wrap:wrap}.lb-adj label{display:flex;flex-direction:column;font-size:12px;gap:3px}
+.lb-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.lb-tbl tr.on{background:rgba(201,162,39,.12)}
+.lb-tbl .lb-n{width:80px}
+.lb-preview{overflow:auto;background:#e9e5dc;padding:14px;border-radius:12px}
+.lb-preview .lb-page{transform:scale(.62);transform-origin:top right;margin-bottom:calc(-297mm * .38)}
+.lb-page{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+.lb{position:absolute;box-sizing:border-box;display:flex;align-items:center;justify-content:center;outline:1px dashed #cfc8b8}
+.lb-in{width:100%;height:100%;padding:2mm 3mm;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1mm;color:#000;text-align:center}
+.lb-name{font-weight:800;font-size:11pt;line-height:1.15;max-height:2.4em;overflow:hidden;width:100%}
+.lb .bc-svg{width:92%;height:40%;display:block}
+.lb-code{font-family:monospace;font-size:8pt;letter-spacing:.5px}
+.lb-in.sm{padding:1mm 1.5mm;gap:.5mm}.lb-in.sm .lb-name{font-size:7.5pt}.lb-in.sm .lb-code{font-size:6pt}.lb-in.sm .bc-svg{height:45%}
+#labelSheets{display:none}
+@media print{
+  html.printing-labels body>*{display:none!important}
+  html.printing-labels #labelSheets{display:block!important;visibility:visible!important}
+  html.printing-labels #labelSheets *{visibility:visible!important}
+  html.printing-labels .lb-page{box-shadow:none;page-break-after:always;break-after:page}
+  html.printing-labels .lb-page:last-child{page-break-after:auto;break-after:auto}
+  html.printing-labels .lb{outline:none}
+}
