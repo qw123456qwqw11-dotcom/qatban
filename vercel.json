@@ -1,0 +1,11 @@
+{
+  "headers": [
+    { "source": "/app.js", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/cloud.js", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/barcode.js", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/intro.js", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/styles.css", "has": [{ "type": "query", "key": "v" }], "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/icon-512.png", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] },
+    { "source": "/icon-192.png", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
+  ]
+}
