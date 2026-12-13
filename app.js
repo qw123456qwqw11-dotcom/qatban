@@ -586,19 +586,23 @@ function recordMove(wh, it, type, qty, note = '', opts = {}) {
   const date = opts.day && opts.day !== todayStr() ? new Date(opts.day + 'T12:00:00').getTime() : Date.now();
   db.movements.push({ id: uid(), warehouse: wh, type, itemId: it.id, qty, unitCost: opts.unitCost ?? it.cost, date, day, userId: me().id, note, supplierId: opts.supplierId || '', section: it.section || '' });
   audit(type === 'in' ? 'إضافة بضاعة' : 'صرف بضاعة', `${it.name} — ${WAREHOUSES[wh]}`, before, it.qty, opts.status || 'ناجحة');
-  if (type === 'out' && before >= it.min && it.qty < it.min) lowStockAlert(it);
+  // تنبيه عند الوصول لحد الطلب أو النزول تحته (مرة عند عبور الحد، وإلا مرة واحدة في اليوم لكل صنف)
+  if (type === 'out' && it.min > 0 && it.qty <= it.min) lowStockAlert(it, before > it.min);
 }
 // عكس أثر حركة على المخزون (عند الحذف أو التعديل)
 function undoMove(m) { const it = itemById(m.itemId); if (it) it.qty = round(it.qty - (m.type === 'in' ? m.qty : -m.qty), 3); }
 const alertEmails = () => (db.settings.alertEmails || []).filter(Boolean);
 const emailOk = v => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v);
 // تنبيه نزول صنف تحت الحد الأدنى — يُرسل إيميلاً لكل العناوين المسجلة في الإعدادات
-function lowStockAlert(it) {
-  if (!db.settings.alertLowStock) return;
+function lowStockAlert(it, force = false) {
+  if (!db.settings.alertLowStock || !(it.min > 0)) return;
+  const key = `${it.name} — ${WAREHOUSES[it.warehouse || 'restaurant']}`, t0 = new Date(todayStr() + 'T00:00:00').getTime();
+  // لا نكرر الإيميل لنفس الصنف في نفس اليوم إلا إذا عبر الحد من جديد
+  if (!force && db.audit.some(a => a.action === 'تنبيه مخزون منخفض' && a.item === key && a.date >= t0)) return;
   const n = alertEmails().length;
-  audit('تنبيه مخزون منخفض', `${it.name} — ${WAREHOUSES[it.warehouse || 'restaurant']}`, it.min, it.qty);
-  if (!n) { toast(`⚠️ «${it.name}» أقل من الحد الأدنى (${fmtN(it.min)}) — لا يوجد إيميل مسجل لاستقبال التنبيهات`, 'bad'); return; }
-  toast(`⚠️ «${it.name}» أقل من الحد الأدنى — جارٍ إرسال تنبيه إلى ${n} إيميل`, 'bad');
+  audit('تنبيه مخزون منخفض', key, it.min, it.qty);
+  if (!n) { toast(`⚠️ «${it.name}» وصل لحد الطلب (${fmtN(it.min)}) — لا يوجد إيميل مسجل لاستقبال التنبيهات (الإعدادات)`, 'bad'); return; }
+  toast(`⚠️ «${it.name}» وصل لحد الطلب (${fmtN(it.qty)} من ${fmtN(it.min)} ${it.unit}) — جارٍ إرسال تنبيه إلى ${n} إيميل`, 'bad');
   if (CLOUD) setTimeout(() => sendAlertEmail({ itemId: it.id }), 0); // بعد حفظ الحركة في قاعدة البيانات
 }
 async function sendAlertEmail(body) {
@@ -613,6 +617,7 @@ async function sendAlertEmail(body) {
       throw new Error(msg);
     }
     if (data?.sent) toast(`📧 تم إرسال الإيميل إلى ${data.sent} عنوان`, 'ok');
+    else if (data?.skipped) toast('📧 لم يُرسل الإيميل: ' + (data.reason || ''), 'bad');
     return true;
   } catch (e) { toast('📧 تعذّر إرسال الإيميل: ' + (e.message || e), 'bad'); return false; }
 }
@@ -1823,6 +1828,7 @@ const sectionsView = {
       if (!(v >= 0)) { inp.value = it.min || ''; return toast('أدخل رقماً صحيحاً', 'bad'); }
       if (v === (it.min || 0)) return;
       const old = it.min; it.min = v; audit('تعديل حد الطلب', `${it.name} — ${WAREHOUSES[wh]}`, old, v); save();
+      if (v > 0 && it.qty <= v) lowStockAlert(it);
       // تحديث الصف في مكانه فقط
       const tr = b.closest('tr'), bal = dayFlow(wh, secV.day && dayOk(secV.day) ? secV.day : todayStr())(it).end;
       tr.classList.toggle('need-row', !!needOf(it, bal)); tr.querySelector('.need-cell').innerHTML = needBadge(it, bal);
