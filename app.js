@@ -766,7 +766,7 @@ const whOut = {
   html(wh) {
     const outs = txOf(wh, todayStr()).filter(t => t.type === 'out');
     return `<section class="panel">
-      <h2><span>➖ تسجيل صرف اليوم — ${WAREHOUSES[wh]}</span></h2>
+      <h2><span>➖ تسجيل صرف اليوم — ${WAREHOUSES[wh]}</span>${isStorekeeper() ? `<span class="actions"><button class="btn btn-dark" id="printReceipt" type="button">🧾 طباعة فاتورة</button></span>` : ''}</h2>
       ${dateBar()}
       <div class="form-row" style="margin-bottom:10px"><select class="input" id="outSec" style="max-width:320px"><option value="">🗂️ كل الأقسام</option>${sectionsOf(wh).map(s => opt(s.id, '🗂️ ' + s.name, outSecSel)).join('')}${itemsOfSec(wh, '_none').length ? opt('_none', '🗂️ بدون قسم', outSecSel) : ''}</select></div>
       <form class="form-row four" id="outForm">
@@ -783,6 +783,7 @@ const whOut = {
   },
   bind(wh) {
     $('#outSec').onchange = e => { outSecSel = e.target.value; render(); };
+    $('#printReceipt') && ($('#printReceipt').onclick = () => printReceipt(wh));
     $('#outItem').onchange = e => { $('#outUnit').value = e.target.selectedOptions[0]?.dataset.unit || ''; };
     $('#outForm').onsubmit = e => {
       e.preventDefault();
@@ -795,6 +796,37 @@ const whOut = {
     };
   },
 };
+
+/* ---------- فاتورة صرف يومية (طابعة كاشير حرارية 80 مم) — للموظف فقط ---------- */
+function receiptHtml(wh, day = todayStr()) {
+  const outs = txOf(wh, day).filter(t => t.type === 'out').sort((a, b) => a.date - b.date);
+  // نجمع صرف كل صنف في سطر واحد
+  const rows = new Map();
+  outs.forEach(m => { const it = itemById(m.itemId); const k = m.itemId; const r = rows.get(k) || { name: it ? it.name : '(صنف محذوف)', unit: it ? it.unit : '', qty: 0, it }; r.qty = round(r.qty + m.qty, 3); rows.set(k, r); });
+  const list = [...rows.values()], low = list.filter(r => r.it && r.it.min > 0 && r.it.qty <= r.it.min), now = Date.now();
+  return `<div class="rc">
+    <div class="rc-head"><b>${esc(db.settings.name || 'مطعم قتبان')}</b><div>فاتورة صرف يومية — ${esc(WAREHOUSES[wh])}</div></div>
+    <div class="rc-meta"><div><span>التاريخ:</span> ${esc(arDate(day))}</div><div><span>الساعة:</span> ${esc(fmtTime(now))}</div><div><span>الموظف:</span> ${esc(me().name)}</div></div>
+    <table class="rc-tbl"><thead><tr><th>الصنف</th><th>العدد</th><th>الوحدة</th></tr></thead><tbody>
+      ${list.length ? list.map(r => `<tr><td>${esc(r.name)}</td><td class="rc-n">${fmtN(r.qty)}</td><td>${esc(r.unit)}</td></tr>`).join('') : '<tr><td colspan="3" class="rc-empty">لا يوجد صرف في هذا اليوم</td></tr>'}
+    </tbody></table>
+    <div class="rc-sum"><div><span>عدد الأصناف المصروفة:</span> <b>${list.length}</b></div><div><span>عدد عمليات الصرف:</span> <b>${outs.length}</b></div></div>
+    ${low.length ? `<div class="rc-low"><b>⚠️ أصناف وصلت حد الطلب:</b>${low.map(r => `<div>• ${esc(r.name)} (${fmtN(r.it.qty)} من ${fmtN(r.it.min)} ${esc(r.unit)})</div>`).join('')}</div>` : ''}
+    <div class="rc-sign"><div>توقيع الموظف: ....................</div><div>توقيع المستلم: ....................</div></div>
+    <div class="rc-foot">نظام مخزن ${esc(db.settings.name || 'مطعم قتبان')}</div>
+  </div>`;
+}
+function printReceipt(wh) {
+  if (!isStorekeeper()) return;
+  let host = document.getElementById('receiptHost'); if (!host) { host = document.createElement('div'); host.id = 'receiptHost'; document.body.appendChild(host); }
+  host.innerHTML = receiptHtml(wh);
+  const pg = document.createElement('style'); pg.textContent = '@page{margin:0}'; document.head.appendChild(pg);
+  document.documentElement.classList.add('printing-receipt');
+  const done = () => { document.documentElement.classList.remove('printing-receipt'); pg.remove(); host.innerHTML = ''; removeEventListener('afterprint', done); };
+  addEventListener('afterprint', done);
+  audit('طباعة فاتورة صرف يومية', WAREHOUSES[wh]);
+  setTimeout(() => { window.print(); setTimeout(() => { if (document.documentElement.classList.contains('printing-receipt') && !matchMedia('print').matches) done(); }, 1500); }, 60);
+}
 
 /* ---------- تبويب: ملخص اليوم ---------- */
 const whToday = {
