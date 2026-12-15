@@ -768,9 +768,8 @@ const whOut = {
     return `<section class="panel">
       <h2><span>➖ تسجيل صرف اليوم — ${WAREHOUSES[wh]}</span>${isStorekeeper() ? `<span class="actions"><button class="btn btn-dark" id="printReceipt" type="button">🧾 طباعة فاتورة</button></span>` : ''}</h2>
       ${dateBar()}
-      <div class="form-row" style="margin-bottom:10px"><select class="input" id="outSec" style="max-width:320px"><option value="">🗂️ كل الأقسام</option>${sectionsOf(wh).map(s => opt(s.id, '🗂️ ' + s.name, outSecSel)).join('')}${itemsOfSec(wh, '_none').length ? opt('_none', '🗂️ بدون قسم', outSecSel) : ''}</select></div>
       <form class="form-row four" id="outForm">
-        <select class="input" name="itemId" id="outItem"><option value="">اختر المنتج...</option>${(outSecSel ? itemsOfSec(wh, outSecSel) : itemsOf(wh)).map(i => `<option value="${i.id}" data-unit="${esc(i.unit)}">${esc(i.name)} (${fmtN(i.qty)} ${esc(i.unit)})</option>`).join('')}</select>
+        <div class="field-ac"><input class="input" id="outItem" list="outItems" placeholder="اختر المنتج أو اكتب اسمه..." autocomplete="off" data-empty="لا يوجد منتج بهذا الاسم في المخزن"><datalist id="outItems">${itemsOf(wh).map(i => `<option value="${esc(i.name)}">${fmtN(i.qty)} ${esc(i.unit)}</option>`).join('')}</datalist></div>
         <input class="input" name="qty" type="number" step="any" min="0" placeholder="الكمية">
         <input class="input" id="outUnit" placeholder="الوحدة" readonly>
         <input class="input" name="note" placeholder="ملاحظة (اختيارية)">
@@ -782,13 +781,14 @@ const whOut = {
     </section>`;
   },
   bind(wh) {
-    $('#outSec').onchange = e => { outSecSel = e.target.value; render(); };
     $('#printReceipt') && ($('#printReceipt').onclick = () => printReceipt(wh));
-    $('#outItem').onchange = e => { $('#outUnit').value = e.target.selectedOptions[0]?.dataset.unit || ''; };
+    // المنتج: اختيار من القائمة أو كتابة الاسم — الصنف يُصرف تلقائياً من قسمه
+    const pickOut = () => { const v = acNorm($('#outItem').value); return v ? (itemsOf(wh).find(i => acNorm(i.name) === v) || null) : null; };
+    $('#outItem').oninput = $('#outItem').onchange = () => { const it = pickOut(); $('#outUnit').value = it ? it.unit : ''; };
     $('#outForm').onsubmit = e => {
       e.preventDefault();
-      const f = Object.fromEntries(new FormData(e.target)); const it = itemById(f.itemId); const q = num(f.qty);
-      if (!it) return toast('اختر المنتج', 'bad');
+      const f = Object.fromEntries(new FormData(e.target)); const it = pickOut(); const q = num(f.qty);
+      if (!it) return toast($('#outItem').value.trim() ? 'هذا المنتج غير موجود في المخزن — اختره من القائمة' : 'اختر المنتج', 'bad');
       if (q <= 0) return toast('أدخل كمية صحيحة', 'bad');
       const go = () => { recordMove(wh, it, 'out', q, f.note.trim(), { status: q > it.qty ? 'تجاوز المتوفر' : 'ناجحة' }); toast(`✅ تم تسجيل صرف ${fmtN(q)} ${it.unit} من ${it.name}`, 'ok'); render(); };
       if (it.qty < q) confirmBox('الكمية غير كافية', `⚠️ الكمية المتوفرة (${fmtN(it.qty)}) أقل من المطلوب (${fmtN(q)}). متابعة؟`, () => { go(); });
@@ -1764,7 +1764,7 @@ const sectionsView = {
       return `<div class="sec-card ${secV.sec === id ? 'on' : ''}" data-sec="${id}" role="button" tabindex="0">
         <div class="sec-top"><b>${esc(name)}</b>${editable ? `<button class="icon-btn sec-rename" data-ren="${id}" title="تعديل اسم القسم">${icon('edit')}</button>` : ''}</div>
         <div class="sec-n num">${its.length}</div><div class="sec-l">صنف</div>
-        <div class="sec-meta">${low ? `<span class="badge b-bad">⚠️ نواقص: ${low}</span>` : '<span class="badge b-ok">لا نواقص</span>'}${outs ? ` <span class="badge b-warn">صرف اليوم: ${outs}</span>` : ''}</div>
+        <div class="sec-meta">${low ? `<span class="badge b-bad">⚠️ نواقص: ${low}</span>` : '<span class="badge b-ok">لا نواقص</span>'}</div>
       </div>`;
     };
     let list = '';
@@ -1777,7 +1777,6 @@ const sectionsView = {
       list = `<section class="panel mt" id="secList">
         <h2><span>🗂️ ${esc(secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec))} — ${WAREHOUSES[wh]}</span><span class="actions">
           ${canOut && secV.sec !== '_none' ? `<button class="btn btn-gold" id="secAdd">${icon('plus')} إضافة صنف للقسم</button>` : ''}
-          ${canOut && its.length ? `<button class="btn btn-dark" id="secOut">${icon('out')} صرف من هذا القسم</button>` : ''}
           ${its.length ? `<button class="btn ${lowN ? 'btn-danger' : 'btn-ghost'}" id="secShort">📝 النواقص (${lowN})</button>` : ''}
           <button class="btn btn-ghost" id="secPrint">🖨️ طباعة القسم</button></span></h2>
         ${its.length ? `<div class="sec-day no-print"><label>📅 اليوم</label><input class="input" type="date" id="secDay" value="${day}" max="${todayStr()}">${isToday ? '' : '<button type="button" class="btn btn-ghost btn-sm" id="secToday">اليوم</button>'}
@@ -1786,13 +1785,12 @@ const sectionsView = {
         ${admin ? `<div class="sec-move no-print"><label class="small"><input type="checkbox" id="secAll"> تحديد الكل</label>
           <span class="small muted">نقل المحدد إلى:</span><select class="input" id="secTo" style="max-width:220px">${secOptions(wh, '', 'اختر القسم...')}</select>
           <button class="btn btn-gold btn-sm" id="secMove">نقل</button></div>` : ''}
-        ${its.length ? `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الوحدة</th><th>رصيد أول ${isToday ? 'اليوم' : 'اليوم المحدد'}</th><th>وارد</th><th>صرف ${isToday ? 'اليوم' : ''}</th><th>${isToday ? 'المتبقي الآن' : 'المتبقي آخر اليوم'}</th><th>حد الطلب</th><th>الحالة</th>${canOut ? '<th>حفظ</th><th>صرف</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
+        ${its.length ? `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الوحدة</th><th>رصيد أول ${isToday ? 'اليوم' : 'اليوم المحدد'}</th><th>وارد</th><th>${isToday ? 'المتبقي الآن' : 'المتبقي آخر اليوم'}</th><th>حد الطلب</th><th>الحالة</th>${canOut ? '<th>حفظ</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
           ${rows.map(({ i, f }) => `<tr data-id="${i.id}" class="${needOf(i, f.end) ? 'need-row' : ''}">${admin ? `<td><input type="checkbox" class="sec-chk" value="${i.id}"></td>` : ''}<td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td>
-            <td class="num">${fmtN(f.start)}</td><td class="num stock-ok">${f.in ? '+' + fmtN(f.in) : '—'}</td><td class="num stock-low">${f.out ? '−' + fmtN(f.out) : '—'}</td>
+            <td class="num">${fmtN(f.start)}</td><td class="num stock-ok">${f.in ? '+' + fmtN(f.in) : '—'}</td>
             <td class="num"><b class="${needOf(i, f.end) === 'out' ? 'stock-low' : needOf(i, f.end) ? 'stock-warn' : ''}">${fmtN(f.end)}</b></td>
             <td>${canOut ? `<input class="input input-sm min-in" type="number" min="0" step="any" data-min="${i.id}" value="${i.min || ''}" placeholder="حدد" title="لما يوصل المتبقي لهذا الرقم يظهر «اطلب»">` : `<span class="num">${i.min > 0 ? fmtN(i.min) : '—'}</span>`}</td>
             <td class="need-cell">${needBadge(i, f.end)}</td>${canOut ? `<td><button type="button" class="btn btn-ghost btn-sm min-save" data-msave="${i.id}" disabled>💾 حفظ</button></td>` : ''}
-            ${canOut ? `<td><button class="btn btn-ghost btn-sm" data-sout="${i.id}">${icon('out')} صرف</button></td>` : ''}
             ${admin ? `<td><select class="input input-sm" data-smove="${i.id}">${secOptions(wh, i.section)}</select></td>` : ''}</tr>`).join('')}
         </tbody></table></div><div class="empty" id="secNone" hidden>لا يوجد صنف بهذا الاسم في القسم</div>` : `<div class="empty">${'لا توجد أصناف في هذا القسم بعد'}${admin && secV.sec !== '_none' ? ' — انقل أصنافاً إليه من الأقسام الأخرى أو من «بدون قسم»' : ''}</div>`}
       </section>`;
@@ -1800,7 +1798,7 @@ const sectionsView = {
     return `<section class="panel">
       <h2><span>🗂️ أقسام الأصناف — ${WAREHOUSES[wh]}</span><span class="actions"><button class="btn btn-ghost" id="allShort">📝 نواقص كل الأقسام</button></span></h2>
       ${isStorekeeper() ? '' : `<div class="seg-tabs no-print">${WH_KEYS.map(w => `<button class="seg ${w === wh ? 'on' : ''}" data-swh="${w}">أقسام ${WAREHOUSES[w].replace('مخزن ', '')}</button>`).join('')}</div>`}
-      <p class="hint">اضغط على أي قسم لترى أصنافه: رصيد أول اليوم، وكم انصرف اليوم، وكم المتبقي. أي صرف من ${WAREHOUSES[wh]} (من أي صفحة) ينحسب على قسم الصنف تلقائياً. حدّد «حد الطلب» لكل صنف ليظهر «اطلب» لما يقرب يخلص.${admin ? ' ✏️ لتغيير اسم القسم اضغط القلم.' : ''}</p>
+      <p class="hint">اضغط على أي قسم لترى أصنافه: رصيد أول اليوم، والوارد، والمتبقي، والنواقص. الصرف يكون من صفحة «صرف اليوم»، وأي صرف من ${WAREHOUSES[wh]} (من أي صفحة) ينحسب على قسم الصنف تلقائياً. حدّد «حد الطلب» لكل صنف ليظهر «اطلب» لما يقرب يخلص.${admin ? ' ✏️ لتغيير اسم القسم اضغط القلم.' : ''}</p>
       <div class="sec-grid">${secs.map(s => card(s.id, s.name, admin)).join('')}${none.length ? card('_none', 'بدون قسم', false) : ''}</div>
     </section>${list}`;
   },
@@ -1873,8 +1871,8 @@ const sectionsView = {
     $$('[data-sout]').forEach(b => b.onclick = () => outModal(wh, b.dataset.sout, secV.sec));
     $('#secPrint').onclick = () => {
       const day = secV.day && dayOk(secV.day) ? secV.day : todayStr(), fl = dayFlow(wh, day);
-      printOut(`🗂️ ${secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec)}`, `${WAREHOUSES[wh]} — ${arDate(day)}`, `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr><th>الصنف</th><th>الوحدة</th><th>رصيد أول اليوم</th><th>وارد</th><th>صرف</th><th>المتبقي</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
-        ${itemsOfSec(wh, secV.sec).map(i => { const f = fl(i); return `<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td><td class="num">${fmtN(f.start)}</td><td class="num">${f.in ? fmtN(f.in) : '—'}</td><td class="num">${f.out ? fmtN(f.out) : '—'}</td><td class="num"><b>${fmtN(f.end)}</b></td><td class="num">${i.min > 0 ? fmtN(i.min) : '—'}</td><td>${needBadge(i, f.end)}</td></tr>`; }).join('')}
+      printOut(`🗂️ ${secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec)}`, `${WAREHOUSES[wh]} — ${arDate(day)}`, `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr><th>الصنف</th><th>الوحدة</th><th>رصيد أول اليوم</th><th>وارد</th><th>المتبقي</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
+        ${itemsOfSec(wh, secV.sec).map(i => { const f = fl(i); return `<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td><td class="num">${fmtN(f.start)}</td><td class="num">${f.in ? fmtN(f.in) : '—'}</td><td class="num"><b>${fmtN(f.end)}</b></td><td class="num">${i.min > 0 ? fmtN(i.min) : '—'}</td><td>${needBadge(i, f.end)}</td></tr>`; }).join('')}
       </tbody></table></div>`);
     };
     // نقل الأصناف بين الأقسام (للمدير)
