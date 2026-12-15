@@ -634,7 +634,7 @@ function findOrCreateItem(wh, name, unit) {
 function itemsTable(items, admin, print = false) {
   if (!items.length) return '<div class="empty">لا توجد منتجات بعد.</div>';
   const cost = admin && canSeeCost() && !print;
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>المنتج</th><th>الكمية</th><th>الوحدة</th>${cost ? '<th>الحد الأدنى</th><th>تكلفة الوحدة</th><th>القيمة</th>' : ''}${print ? '' : '<th>الحالة</th>'}${admin && !print ? '<th>إجراء</th>' : ''}</tr></thead><tbody>
+  return `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr><th>المنتج</th><th>الكمية</th><th>الوحدة</th>${cost ? '<th>الحد الأدنى</th><th>تكلفة الوحدة</th><th>القيمة</th>' : ''}${print ? '' : '<th>الحالة</th>'}${admin && !print ? '<th>إجراء</th>' : ''}</tr></thead><tbody>
   ${items.map(i => `<tr><td><b>${esc(i.name)}</b></td><td class="${qtyCls(i)} num">${fmtN(i.qty)}</td><td>${esc(i.unit)}</td>
     ${cost ? `<td class="num">${fmtN(i.min)}</td><td>${money(i.cost)}</td><td>${money(i.qty * i.cost)}</td>` : ''}${print ? '' : `<td>${badgeStock(i)}</td>`}
     ${admin && !print ? `<td class="acts"><button class="btn btn-ghost btn-sm" data-iedit="${i.id}">تعديل</button> <button class="btn btn-danger btn-sm" data-idel="${i.id}">حذف</button></td>` : ''}</tr>`).join('')}
@@ -642,7 +642,7 @@ function itemsTable(items, admin, print = false) {
 }
 function txTable(txs, admin, print = false) {
   if (!txs.length) return '<div class="empty">لا يوجد</div>';
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>الوقت</th><th>المنتج</th><th>الكمية</th><th>ملاحظة</th><th>بواسطة</th>${admin && !print ? '<th>إجراء</th>' : ''}</tr></thead><tbody>
+  return `<div class="tbl-wrap"><table class="tbl numbered desc"><thead><tr><th>الوقت</th><th>المنتج</th><th>الكمية</th><th>ملاحظة</th><th>بواسطة</th>${admin && !print ? '<th>إجراء</th>' : ''}</tr></thead><tbody style="counter-reset:rn ${txs.length + 1}">
   ${txs.map(t => { const it = itemById(t.itemId) || { name: t.itemName || '(محذوف)', unit: t.unit || '' }; return `<tr>
     <td class="num">${fmtTime(t.date)}</td><td>${esc(it.name)}</td><td><span class="num">${fmtN(t.qty)}</span> ${esc(it.unit)}</td><td>${esc(t.note || '')}</td><td>${esc(userName(t.userId))}</td>
     ${admin && !print ? `<td class="acts"><button class="btn btn-ghost btn-sm" data-tedit="${t.id}">تعديل</button> <button class="btn btn-danger btn-sm" data-tdel="${t.id}">حذف</button></td>` : ''}</tr>`; }).join('')}
@@ -807,8 +807,8 @@ function receiptHtml(wh, day = todayStr()) {
   return `<div class="rc">
     <div class="rc-head"><b>${esc(db.settings.name || 'مطعم قتبان')}</b><div>فاتورة صرف يومية — ${esc(WAREHOUSES[wh])}</div></div>
     <div class="rc-meta"><div><span>التاريخ:</span> ${esc(arDate(day))}</div><div><span>الساعة:</span> ${esc(fmtTime(now))}</div><div><span>الموظف:</span> ${esc(me().name)}</div></div>
-    <table class="rc-tbl"><thead><tr><th>الصنف</th><th>العدد</th><th>الوحدة</th></tr></thead><tbody>
-      ${list.length ? list.map(r => `<tr><td>${esc(r.name)}</td><td class="rc-n">${fmtN(r.qty)}</td><td>${esc(r.unit)}</td></tr>`).join('') : '<tr><td colspan="3" class="rc-empty">لا يوجد صرف في هذا اليوم</td></tr>'}
+    <table class="rc-tbl numbered"><thead><tr><th>الصنف</th><th>العدد</th><th>الوحدة</th></tr></thead><tbody>
+      ${list.length ? list.map(r => `<tr><td>${esc(r.name)}</td><td class="rc-n">${fmtN(r.qty)}</td><td>${esc(r.unit)}</td></tr>`).join('') : '<tr class="no-n"><td colspan="3" class="rc-empty">لا يوجد صرف في هذا اليوم</td></tr>'}
     </tbody></table>
     <div class="rc-sum"><div><span>عدد الأصناف المصروفة:</span> <b>${list.length}</b></div><div><span>عدد عمليات الصرف:</span> <b>${outs.length}</b></div></div>
     ${low.length ? `<div class="rc-low"><b>⚠️ أصناف وصلت حد الطلب:</b>${low.map(r => `<div>• ${esc(r.name)} (${fmtN(r.it.qty)} من ${fmtN(r.it.min)} ${esc(r.unit)})</div>`).join('')}</div>` : ''}
@@ -1040,7 +1040,7 @@ function stkRows(st) {
 function stkTable(st, print = false) {
   const rows = stkRows(st); const isCur = st.month === monthKey(Date.now());
   if (!rows.length) return '<div class="empty">لا توجد منتجات في هذا الجرد</div>';
-  return `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>المنتج</th><th>جرد بداية الشهر 🔒</th><th>الوحدة</th><th>وارد الشهر</th><th>صرف الشهر</th><th>${isCur ? 'الرصيد الحالي' : 'رصيد نهاية الشهر'}</th></tr></thead><tbody>
+  return `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr><th>المنتج</th><th>جرد بداية الشهر 🔒</th><th>الوحدة</th><th>وارد الشهر</th><th>صرف الشهر</th><th>${isCur ? 'الرصيد الحالي' : 'رصيد نهاية الشهر'}</th></tr></thead><tbody>
   ${rows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td class="num stk-fixed">${fmtN(r.qty, 3)}</td><td>${esc(r.unit)}</td>
     <td class="num stock-ok">${r.in ? '+' + fmtN(r.in, 3) : '—'}</td><td class="num stock-low">${r.out ? '−' + fmtN(r.out, 3) : '—'}</td><td class="num"><b>${fmtN(r.bal, 3)}</b></td></tr>`).join('')}
   </tbody></table></div>`;
@@ -1082,7 +1082,7 @@ function stkEditModal(st) {
   openModal({
     title: `✏️ تعديل جرد ${monthLabel(st.month)} — ${WAREHOUSES[st.wh]}`,
     body: `<p class="muted small" style="margin:0 0 10px">أدخل الكميات الفعلية بعد العدّ. هذه الكميات ثابتة ولا تتأثر بالصرف.</p>
-      <div class="tbl-wrap"><table class="tbl" style="min-width:0"><thead><tr><th>المنتج</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>
+      <div class="tbl-wrap"><table class="tbl numbered" style="min-width:0"><thead><tr><th>المنتج</th><th>الكمية</th><th>الوحدة</th></tr></thead><tbody>
       ${st.items.map((g, i) => `<tr><td>${esc(g.name)}</td><td><input class="input num" name="q${i}" type="number" step="any" value="${g.qty}" style="max-width:130px"></td><td>${esc(g.unit)}</td></tr>`).join('')}
       </tbody></table></div>`,
     onSubmit(f) {
@@ -1738,7 +1738,7 @@ function shortageModal(wh, secIds, title) {
     title, submit: '📋 نسخ القائمة',
     body: `<p class="help small muted" style="margin-top:0">الأصناف التي نفدت أو وصلت لحد الطلب. انسخ القائمة وأرسلها للمدير.</p>
       ${groups.map(([sid, its]) => `<div class="sh-sec"><div class="sa-h">🗂️ ${esc(sid === '_none' ? 'بدون قسم' : secName(wh, sid))} (${its.length})</div>
-        <div class="tbl-wrap"><table class="tbl"><thead><tr><th>الصنف</th><th>المتبقي</th><th>الوحدة</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
+        <div class="tbl-wrap"><table class="tbl numbered"><thead><tr><th>الصنف</th><th>المتبقي</th><th>الوحدة</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
         ${its.map(i => `<tr><td><b>${esc(i.name)}</b></td><td class="num ${i.qty <= 0 ? 'stock-low' : 'stock-warn'}">${fmtN(i.qty)}</td><td>${esc(i.unit)}</td><td class="num">${i.min > 0 ? fmtN(i.min) : '—'}</td><td>${needBadge(i)}</td></tr>`).join('')}
         </tbody></table></div></div>`).join('')}
       <div class="sh-actions"><a class="btn btn-ghost btn-sm" id="shWa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(txt)}">📲 إرسال واتساب</a><button type="button" class="btn btn-ghost btn-sm" id="shPrint">🖨️ طباعة</button></div>`,
@@ -1786,7 +1786,7 @@ const sectionsView = {
         ${admin ? `<div class="sec-move no-print"><label class="small"><input type="checkbox" id="secAll"> تحديد الكل</label>
           <span class="small muted">نقل المحدد إلى:</span><select class="input" id="secTo" style="max-width:220px">${secOptions(wh, '', 'اختر القسم...')}</select>
           <button class="btn btn-gold btn-sm" id="secMove">نقل</button></div>` : ''}
-        ${its.length ? `<div class="tbl-wrap"><table class="tbl"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الوحدة</th><th>رصيد أول ${isToday ? 'اليوم' : 'اليوم المحدد'}</th><th>وارد</th><th>صرف ${isToday ? 'اليوم' : ''}</th><th>${isToday ? 'المتبقي الآن' : 'المتبقي آخر اليوم'}</th><th>حد الطلب</th><th>الحالة</th>${canOut ? '<th>حفظ</th><th>صرف</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
+        ${its.length ? `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr>${admin ? '<th style="width:34px"></th>' : ''}<th>المنتج</th><th>الوحدة</th><th>رصيد أول ${isToday ? 'اليوم' : 'اليوم المحدد'}</th><th>وارد</th><th>صرف ${isToday ? 'اليوم' : ''}</th><th>${isToday ? 'المتبقي الآن' : 'المتبقي آخر اليوم'}</th><th>حد الطلب</th><th>الحالة</th>${canOut ? '<th>حفظ</th><th>صرف</th>' : ''}${admin ? '<th>القسم</th>' : ''}</tr></thead><tbody>
           ${rows.map(({ i, f }) => `<tr data-id="${i.id}" class="${needOf(i, f.end) ? 'need-row' : ''}">${admin ? `<td><input type="checkbox" class="sec-chk" value="${i.id}"></td>` : ''}<td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td>
             <td class="num">${fmtN(f.start)}</td><td class="num stock-ok">${f.in ? '+' + fmtN(f.in) : '—'}</td><td class="num stock-low">${f.out ? '−' + fmtN(f.out) : '—'}</td>
             <td class="num"><b class="${needOf(i, f.end) === 'out' ? 'stock-low' : needOf(i, f.end) ? 'stock-warn' : ''}">${fmtN(f.end)}</b></td>
@@ -1873,7 +1873,7 @@ const sectionsView = {
     $$('[data-sout]').forEach(b => b.onclick = () => outModal(wh, b.dataset.sout, secV.sec));
     $('#secPrint').onclick = () => {
       const day = secV.day && dayOk(secV.day) ? secV.day : todayStr(), fl = dayFlow(wh, day);
-      printOut(`🗂️ ${secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec)}`, `${WAREHOUSES[wh]} — ${arDate(day)}`, `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>الصنف</th><th>الوحدة</th><th>رصيد أول اليوم</th><th>وارد</th><th>صرف</th><th>المتبقي</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
+      printOut(`🗂️ ${secV.sec === '_none' ? 'أصناف بدون قسم' : secName(wh, secV.sec)}`, `${WAREHOUSES[wh]} — ${arDate(day)}`, `<div class="tbl-wrap"><table class="tbl numbered"><thead><tr><th>الصنف</th><th>الوحدة</th><th>رصيد أول اليوم</th><th>وارد</th><th>صرف</th><th>المتبقي</th><th>حد الطلب</th><th>الحالة</th></tr></thead><tbody>
         ${itemsOfSec(wh, secV.sec).map(i => { const f = fl(i); return `<tr><td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td><td class="num">${fmtN(f.start)}</td><td class="num">${f.in ? fmtN(f.in) : '—'}</td><td class="num">${f.out ? fmtN(f.out) : '—'}</td><td class="num"><b>${fmtN(f.end)}</b></td><td class="num">${i.min > 0 ? fmtN(i.min) : '—'}</td><td>${needBadge(i, f.end)}</td></tr>`; }).join('')}
       </tbody></table></div>`);
     };

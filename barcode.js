@@ -240,7 +240,7 @@ const labelsView = {
       ${whs.length > 1 ? `<div class="seg-tabs no-print">${whs.map(w => `<button class="seg ${w === s.wh ? 'on' : ''}" data-lbwh="${w}">${esc(WAREHOUSES[w])}</button>`).join('')}</div>` : ''}
       <div class="lb-bar"><select class="input" id="lbSec" style="max-width:300px"><option value="">🗂️ كل الأقسام (${itemsOf(s.wh).length})</option>${secs.map(x => opt(x.id, `🗂️ ${x.name} (${itemsOfSec(s.wh, x.id).length})`, s.sec)).join('')}</select>
         <button class="btn btn-ghost btn-sm" id="lbAll">✔️ تحديد الظاهر (ليبل لكل صنف)</button><button class="btn btn-ghost btn-sm" id="lbNone">✖️ إلغاء الكل</button></div>
-      ${its.length ? `<div class="tbl-wrap"><table class="tbl lb-tbl"><thead><tr><th style="width:40px"></th><th>الصنف</th><th>الوحدة</th><th>الرمز</th><th>عدد الليبلات</th></tr></thead><tbody>
+      ${its.length ? `<div class="tbl-wrap"><table class="tbl lb-tbl numbered"><thead><tr><th style="width:40px"></th><th>الصنف</th><th>الوحدة</th><th>الرمز</th><th>عدد الليبلات</th></tr></thead><tbody>
         ${its.map(i => { const n = s.picks[i.id] || 0; return `<tr class="${n ? 'on' : ''}"><td><input type="checkbox" class="lb-chk" data-id="${i.id}" ${n ? 'checked' : ''}></td><td><b>${esc(i.name)}</b></td><td>${esc(i.unit)}</td><td class="num small" dir="ltr">${esc(itemCode(i))}</td>
           <td><select class="input input-sm lb-n" data-id="${i.id}">${[0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 24, 30].map(v => opt(String(v), v ? String(v) : '—', String(n))).join('')}</select></td></tr>`; }).join('')}
       </tbody></table></div>` : '<div class="empty">لا توجد أصناف</div>'}

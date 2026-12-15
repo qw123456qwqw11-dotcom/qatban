@@ -473,3 +473,20 @@ html.scan-open,html.scan-open body{overflow:hidden}
   html.printing-receipt #receiptHost{display:block!important;visibility:visible!important}
   html.printing-receipt #receiptHost *{visibility:visible!important}
 }
+
+/* =========================================================
+   ترقيم الأصناف 1، 2، 3… في عمود مستقل على اليمين
+   ========================================================= */
+table.numbered tbody{counter-reset:rn}
+table.numbered tbody tr{counter-increment:rn}
+table.numbered.desc tbody tr{counter-increment:rn -1}
+table.numbered thead tr::before,table.numbered tbody tr::before{display:table-cell;vertical-align:middle;text-align:center;width:34px;min-width:34px;font-variant-numeric:tabular-nums}
+table.numbered thead tr::before{content:"#"}
+table.numbered tbody tr::before{content:counter(rn);font-weight:800;color:var(--gold-d)}
+table.numbered tbody tr.no-n{counter-increment:none}
+table.numbered tbody tr.no-n::before{content:""}
+.tbl.numbered thead tr::before{font-size:12px;color:var(--muted);font-weight:700;padding:10px 6px;background:#FBF9F3;border-bottom:1px solid var(--line)}
+.tbl.numbered tbody tr::before{padding:11px 6px;border-bottom:1px solid #F1ECDF;border-left:1px solid #F1ECDF}
+.tbl.numbered tbody tr:last-child::before{border-bottom:0}
+.rc-tbl.numbered thead tr::before{border-bottom:1.5px solid #000;font-weight:800;padding:1mm .5mm;width:6mm;min-width:6mm}
+.rc-tbl.numbered tbody tr::before{color:#000;border-bottom:1px dotted #777;padding:1.2mm .5mm;width:6mm;min-width:6mm;vertical-align:top}
