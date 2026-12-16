@@ -1244,7 +1244,7 @@ const suppliers = {
         <button class="btn btn-gold" id="addSup">${icon('plus')} إضافة مورد جديد</button></div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>اسم المورد</th><th>المسؤول</th><th>الهاتف</th><th>البريد الإلكتروني</th><th>الفئة</th><th>الأصناف</th><th>الحالة</th><th></th></tr></thead><tbody>
       ${list.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.contact)}</td><td class="num">${esc(s.phone)}</td><td class="num small">${esc(s.email || '—')}</td>
-        <td><span class="badge b-gold">${esc(s.category)}</span></td><td class="num">${db.items.filter(i => i.supplierId === s.id).length}</td><td>${statusBadge(s.active)}</td>
+        <td>${s.category ? `<span class="badge b-gold">${esc(s.category)}</span>` : '<span class="muted">—</span>'}</td><td class="num">${db.items.filter(i => i.supplierId === s.id).length}</td><td>${s.status ? `<span class="badge ${s.active ? 'b-ok' : 'b-mute'}">${esc(s.status)}</span>` : statusBadge(s.active)}</td>
         <td class="acts"><button class="icon-btn" data-edit="${s.id}" title="تعديل">${icon('edit')}</button><button class="icon-btn" data-tog="${s.id}" title="${s.active ? 'تعطيل' : 'تفعيل'}">${icon(s.active ? 'ban' : 'check')}</button><button class="icon-btn danger" data-del="${s.id}" title="حذف">${icon('trash')}</button></td></tr>`).join('') || '<tr><td colspan="8" class="empty">لا يوجد موردون</td></tr>'}
       </tbody></table></div></div>`;
   },
@@ -1252,12 +1252,15 @@ const suppliers = {
     $('#sq').oninput = e => { supQ = e.target.value; const p = e.target.selectionStart; render(); const q = $('#sq'); q.focus(); q.setSelectionRange(p, p); };
     $('#addSup').onclick = () => supModal();
     $$('[data-edit]').forEach(b => b.onclick = () => supModal(db.suppliers.find(s => s.id === b.dataset.edit)));
-    $$('[data-tog]').forEach(b => b.onclick = () => { const s = db.suppliers.find(x => x.id === b.dataset.tog); s.active = !s.active; audit(s.active ? 'تفعيل مورد' : 'تعطيل مورد', s.name); render(); });
+    $$('[data-tog]').forEach(b => b.onclick = () => { const s = db.suppliers.find(x => x.id === b.dataset.tog); s.active = !s.active; s.status = ''; audit(s.active ? 'تفعيل مورد' : 'تعطيل مورد', s.name); render(); });
     $$('[data-del]').forEach(b => b.onclick = () => { const s = db.suppliers.find(x => x.id === b.dataset.del); confirmBox('حذف مورد', `حذف المورد <b>${esc(s.name)}</b>؟`, () => { db.suppliers = db.suppliers.filter(x => x.id !== s.id); db.items.forEach(i => { if (i.supplierId === s.id) i.supplierId = ''; }); audit('حذف مورد', s.name); toast('تم حذف المورد'); }); });
   },
 };
 function supModal(s) {
-  const e = s || { name: '', contact: '', phone: '', email: '', category: db.settings.categories[0], active: true };
+  const e = s || { name: '', contact: '', phone: '', email: '', category: '', active: true };
+  // الفئة وحالة الحساب: اختيار من القائمة أو كتابة حرّة — وكلاهما اختياري
+  const cats = [...new Set([...(db.settings.categories || []), ...db.suppliers.map(x => x.category)].map(c => String(c || '').trim()).filter(Boolean))];
+  const stNow = e.status || (e.active === false ? 'معطّل' : 'نشط');
   openModal({
     title: s ? 'تعديل مورد' : 'إضافة مورد جديد',
     body: `<div class="form-grid">
@@ -1265,12 +1268,13 @@ function supModal(s) {
       <div class="field"><label>الشخص المسؤول</label><input class="input" name="contact" value="${esc(e.contact)}"></div>
       <div class="field"><label>رقم الهاتف</label><input class="input num" name="phone" value="${esc(e.phone)}" placeholder="+20..." required></div>
       <div class="field"><label>البريد الإلكتروني</label><input class="input num" type="email" name="email" value="${esc(e.email)}"></div>
-      <div class="field"><label>الفئة</label><select class="input" name="category">${db.settings.categories.map(c => opt(c, c, e.category)).join('')}</select></div>
-      <div class="field"><label>حالة الحساب</label><select class="input" name="active">${opt('1', 'نشط', e.active ? '1' : '0')}${opt('0', 'معطّل', e.active ? '1' : '0')}</select></div>
+      <div class="field"><label>الفئة <span class="muted small">(اختياري — اختر أو اكتب)</span></label><input class="input" name="category" list="supCats" value="${esc(e.category || '')}" placeholder="اختر الفئة أو اكتبها..." autocomplete="off" data-empty="فئة جديدة — ستُحفظ كما كتبتها"><datalist id="supCats">${cats.map(c => `<option value="${esc(c)}"></option>`).join('')}</datalist></div>
+      <div class="field"><label>حالة الحساب <span class="muted small">(اختياري — اختر أو اكتب)</span></label><input class="input" name="status" list="supStatus" value="${esc(stNow)}" placeholder="نشط / معطّل أو اكتب حالة..." autocomplete="off" data-empty="حالة جديدة — ستُحفظ كما كتبتها"><datalist id="supStatus"><option value="نشط"></option><option value="معطّل"></option></datalist></div>
     </div>`,
     onSubmit(f) {
       if (!phoneOk(f.phone)) { toast('رقم الهاتف غير صالح', 'bad'); return false; }
-      const d = { name: f.name.trim(), contact: f.contact.trim(), phone: cleanPhone(f.phone), email: f.email.trim(), category: f.category, active: f.active === '1' };
+      const st = String(f.status || '').trim(), off = /معط|موقوف|متوقف|ملغ|غير نشط/.test(acNorm(st).replace(/ّ/g, ''));
+      const d = { name: f.name.trim(), contact: f.contact.trim(), phone: cleanPhone(f.phone), email: f.email.trim(), category: String(f.category || '').trim(), active: !off, status: st && !['نشط', 'معطل', 'معطّل'].includes(st) ? st : '' };
       if (s) { Object.assign(s, d); audit('تعديل مورد', s.name); } else { db.suppliers.push({ id: uid(), ...d }); audit('إضافة مورد', d.name); }
       toast('تم الحفظ', 'ok');
     },
